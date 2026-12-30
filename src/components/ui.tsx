@@ -5,6 +5,7 @@ export function BottomSheet({ title, onClose, children }: { title: string; onClo
   return (
     <div className="sheet-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
       <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" aria-hidden="true" />
         <div className="sheet-head">
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
@@ -17,10 +18,14 @@ export function BottomSheet({ title, onClose, children }: { title: string; onClo
   );
 }
 
-export function Toast({ message }: { message: string }) {
+export function Toast({ message, isError = false }: { message: string; isError?: boolean }) {
   return (
     <div className={`toast${message ? ' show' : ''}`} role="status">
-      <Icon name="check" size={13} />
+      <Icon
+        name={isError ? 'close' : 'check'}
+        size={13}
+        style={{ color: isError ? '#fb7185' : '#34d399' }}
+      />
       <span>{message}</span>
     </div>
   );

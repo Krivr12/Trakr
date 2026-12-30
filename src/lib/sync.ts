@@ -53,16 +53,17 @@ function getClient(cfg: CloudConfig): SupabaseClient {
   return cached.client;
 }
 
-async function ensureSession(client: SupabaseClient): Promise<void> {
+async function ensureSession(client: SupabaseClient): Promise<string> {
   const { data } = await client.auth.getSession();
-  if (data.session) return;
-  const { error } = await client.auth.signInAnonymously();
-  if (error) {
+  if (data.session?.user?.id) return data.session.user.id;
+  const { data: signedIn, error } = await client.auth.signInAnonymously();
+  if (error || !signedIn.user?.id) {
     throw new SyncError(
       'AUTH',
-      `Could not sign in to Supabase: ${error.message}. Enable "Anonymous sign-ins" in Authentication settings.`,
+      `Could not sign in to Supabase: ${error?.message ?? 'No user session'}. Enable "Anonymous sign-ins" in Authentication settings.`,
     );
   }
+  return signedIn.user.id;
 }
 
 /** Returns true when every synced table (with sync columns) exists in the cloud. */
@@ -103,10 +104,33 @@ async function ensureSchema(client: SupabaseClient, cfg: CloudConfig): Promise<b
   );
 }
 
-function toCloud(row: SyncRow): Record<string, unknown> {
-  const { _dirty, ...rest } = row;
-  void _dirty;
-  return rest;
+/**
+ * Normalizes a batch of dirty local rows for PostgREST bulk upsert:
+ * 1. Explicitly stamps `user_id` from the active session so mixed batches
+ *    (already-synced rows with `user_id` + newly created local rows without `user_id`)
+ *    never send `user_id: null` and trip Row-Level Security (`WITH CHECK (user_id = auth.uid())`).
+ * 2. Ensures every object in the batch shares identical keys (PostgREST requirement).
+ */
+function prepareBatchForCloud(rows: SyncRow[], userId: string): Record<string, unknown>[] {
+  const keySet = new Set<string>(['user_id']);
+  const stripped = rows.map((row) => {
+    const { _dirty, ...rest } = row;
+    void _dirty;
+    const copy: Record<string, unknown> = { ...rest, user_id: userId };
+    for (const k of Object.keys(copy)) {
+      if (copy[k] !== undefined) keySet.add(k);
+    }
+    return copy;
+  });
+
+  const keys = Array.from(keySet);
+  return stripped.map((item) => {
+    const normalized: Record<string, unknown> = {};
+    for (const k of keys) {
+      normalized[k] = item[k] === undefined ? null : item[k];
+    }
+    return normalized;
+  });
 }
 
 async function getCursor(table: SyncTableName): Promise<string> {
@@ -143,15 +167,16 @@ async function pull(client: SupabaseClient): Promise<number> {
   return pulled;
 }
 
-async function push(client: SupabaseClient): Promise<number> {
+async function push(client: SupabaseClient, userId: string): Promise<number> {
   let pushed = 0;
   for (const t of SYNC_TABLES) {
     const dirty = await db[t].where('_dirty').equals(1).toArray();
     for (let i = 0; i < dirty.length; i += 200) {
       const batch = dirty.slice(i, i + 200);
+      const payload = prepareBatchForCloud(batch, userId);
       const { data, error } = await client
         .from(t)
-        .upsert(batch.map(toCloud), { onConflict: 'id' })
+        .upsert(payload, { onConflict: 'id' })
         .select();
       if (error) throw new SyncError('OTHER', `Push failed on "${t}": ${error.message}`);
       // Store server-assigned values (updated_at, user_id) and clear the dirty flag,
@@ -173,10 +198,10 @@ async function push(client: SupabaseClient): Promise<number> {
 export async function syncNow(cfg: CloudConfig): Promise<SyncResult> {
   const client = getClient(cfg);
   try {
-    await ensureSession(client);
+    const userId = await ensureSession(client);
     const createdSchema = await ensureSchema(client, cfg);
     const pulled = await pull(client);
-    const pushed = await push(client);
+    const pushed = await push(client, userId);
     await db.meta.put({ key: 'lastSyncAt', value: new Date().toISOString() });
     return { pushed, pulled, createdSchema };
   } catch (e) {

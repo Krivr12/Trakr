@@ -1,32 +1,52 @@
 import type { ReactNode } from 'react';
 import BalanceCarousel from '../components/BalanceCarousel';
+import Icon from '../components/Icon';
 import SourceCard from '../components/SourceCard';
+import TransactionCard from '../components/TransactionCard';
+import { removeTransaction } from '../lib/repo';
 import type { Source, TrakrData } from '../types/trakr';
 
 interface Props {
   data: TrakrData;
   controls: ReactNode;
-  activeSlide: number;
-  onSlideChange: (i: number) => void;
+  selectedSourceId: string | null;
+  onSelectSource: (id: string | null) => void;
   onOpenSavings: () => void;
+  onOpenLedger: () => void;
 }
 
-export default function HomeScreen({ data, controls, activeSlide, onSlideChange, onOpenSavings }: Props) {
+export default function HomeScreen({
+  data,
+  controls,
+  selectedSourceId,
+  onSelectSource,
+  onOpenSavings,
+  onOpenLedger,
+}: Props) {
   const carouselSources = data.sources.filter((s) => s.showInCarousel);
-  const highlightedId = activeSlide > 0 ? carouselSources[activeSlide - 1]?.id : undefined;
+  const carouselIdx = selectedSourceId
+    ? carouselSources.findIndex((s) => s.id === selectedSourceId)
+    : -1;
+  const activeSlide = carouselIdx !== -1 ? carouselIdx + 1 : 0;
 
-  function handleCardClick(source: Source) {
-    const idx = carouselSources.findIndex((c) => c.id === source.id);
-    if (idx !== -1) {
-      if (activeSlide === idx + 1 && source.isHub) {
-        onOpenSavings();
-      } else {
-        onSlideChange(idx + 1);
-      }
-    } else if (source.isHub) {
-      onOpenSavings();
+  const selectedSource: Source | undefined = selectedSourceId
+    ? data.sources.find((s) => s.id === selectedSourceId)
+    : undefined;
+
+  function handleSlideChange(idx: number) {
+    if (idx <= 0) {
+      onSelectSource(null);
+    } else {
+      const target = carouselSources[idx - 1];
+      onSelectSource(target ? target.id : null);
     }
   }
+
+  const sourceNameById = new Map(data.sources.map((s) => [s.id, s.name]));
+  const recentTxs = data.transactions.slice(0, 60);
+  const selectedHasTxs = selectedSource
+    ? recentTxs.some((t) => t.sourceId === selectedSource.id)
+    : false;
 
   return (
     <div className="screen">
@@ -40,26 +60,93 @@ export default function HomeScreen({ data, controls, activeSlide, onSlideChange,
         buckets={data.buckets}
         transactions={data.transactions}
         active={activeSlide}
-        onActiveChange={onSlideChange}
+        onActiveChange={handleSlideChange}
         onOpenSavings={onOpenSavings}
       />
 
       <section>
         <h2 className="section-label">
-          <span>Sources</span>
-          <span className="muted" style={{ fontSize: 11, fontWeight: 400 }}>Latest activity</span>
+          {!selectedSource ? (
+            <>
+              <span>Sources</span>
+              <button type="button" className="link-btn" onClick={onOpenLedger}>
+                History <Icon name="chevronRight" size={13} />
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="row" style={{ gap: 6 }}>
+                <span
+                  className="icon-badge"
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 7,
+                    background: selectedSource.accentSoft,
+                    color: selectedSource.accent,
+                  }}
+                >
+                  <Icon name={selectedSource.icon} size={12} />
+                </span>
+                <span>{selectedSource.name} Transactions</span>
+              </span>
+              <button type="button" className="link-btn" onClick={() => onSelectSource(null)}>
+                All sources
+              </button>
+            </>
+          )}
         </h2>
-        <div className="list">
-          {data.sources.map((s) => (
-            <SourceCard
-              key={s.id}
-              source={s}
-              highlighted={s.id === highlightedId}
-              bucketCount={s.isHub ? data.buckets.filter((b) => b.backingSourceId === s.id).length : undefined}
-              onClick={() => handleCardClick(s)}
-            />
-          ))}
-          {data.sources.length === 0 && <p className="muted small">No sources yet.</p>}
+
+        <div className="collapse-list">
+          {/* Source summary cards: expanded on Total Balance, smoothly collapsed when viewing a source */}
+          {data.sources.map((s) => {
+            const open = !selectedSource;
+            return (
+              <div key={`src-${s.id}`} className={`collapse-item${open ? ' open' : ''}`} aria-hidden={!open}>
+                <div className="collapse-inner">
+                  <div className="collapse-pad">
+                    <SourceCard
+                      source={s}
+                      bucketCount={s.isHub ? data.buckets.filter((b) => b.backingSourceId === s.id).length : undefined}
+                      onClick={() => onSelectSource(s.id)}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Individual per-transaction glass cards: smoothly expand/collapse as carousel slides change */}
+          {recentTxs.map((t) => {
+            const open = Boolean(selectedSource && t.sourceId === selectedSource.id);
+            return (
+              <div key={`tx-${t.id}`} className={`collapse-item${open ? ' open' : ''}`} aria-hidden={!open}>
+                <div className="collapse-inner">
+                  <div className="collapse-pad">
+                    <TransactionCard
+                      tx={t}
+                      sourceName={sourceNameById.get(t.sourceId) ?? 'Unknown'}
+                      onDelete={(id) => void removeTransaction(id)}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Empty state card when a selected source has zero transactions */}
+          <div
+            className={`collapse-item${selectedSource && !selectedHasTxs ? ' open' : ''}`}
+            aria-hidden={!(selectedSource && !selectedHasTxs)}
+          >
+            <div className="collapse-inner">
+              <div className="collapse-pad">
+                <div className="glass-card muted small" style={{ textAlign: 'center', padding: '20px 14px' }}>
+                  No transactions for {selectedSource?.name ?? 'this source'} yet.
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </div>

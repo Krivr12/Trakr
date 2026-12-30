@@ -12,40 +12,99 @@ interface Props {
   onOpenSavings: () => void;
 }
 
+/** Exact pastel slide tints from Design.md layered over --glass-bg-strong so mesh blobs never muddy them. */
+function slideTintGradient(accent: string): string {
+  if (accent.includes('amber')) return 'linear-gradient(135deg, rgba(251, 191, 36, 0.18), transparent 72%)';
+  if (accent.includes('teal')) return 'linear-gradient(135deg, rgba(16, 185, 129, 0.18), transparent 72%)';
+  if (accent.includes('sky')) return 'linear-gradient(135deg, rgba(14, 165, 233, 0.18), transparent 72%)';
+  if (accent.includes('indigo')) return 'linear-gradient(135deg, rgba(99, 102, 241, 0.18), transparent 72%)';
+  return `linear-gradient(135deg, color-mix(in srgb, ${accent} 16%, transparent), transparent 72%)`;
+}
+
 /** Slide 0 = Total, then one slide per source shown in the carousel (Cash, Maya, MariBank). */
 export default function BalanceCarousel({ sources, buckets, transactions, active, onActiveChange, onOpenSavings }: Props) {
   const track = useRef<HTMLDivElement>(null);
+  const didMount = useRef(false);
+  const drag = useRef<{ down: boolean; startX: number; scrollLeft: number }>({ down: false, startX: 0, scrollLeft: 0 });
   const slides = sources.filter((s) => s.showInCarousel);
   const count = slides.length + 1;
   const total = totalBalance(sources);
   const net = todayNet(transactions);
   const hub = sources.find((s) => s.isHub);
-  const travel = buckets.find((b) => b.hasDrilldown) ?? buckets[1];
+  const travel = buckets.find((b) => b.name.toLowerCase().includes('travel')) ?? buckets[1];
   const travelAmt = hub && travel ? bucketAmount(travel, hub.balance) : 0;
 
   useEffect(() => {
     const el = track.current;
-    if (!el) return;
-    const child = el.children[active] as HTMLElement | undefined;
-    if (child && Math.abs(el.scrollLeft - (child.offsetLeft - 16)) > 4) {
-      el.scrollTo({ left: child.offsetLeft - 16, behavior: 'smooth' });
+    if (!el || drag.current.down) return;
+    const initial = !didMount.current;
+    didMount.current = true;
+    const syncPos = () => {
+      const child = el.children[active] as HTMLElement | undefined;
+      if (child && Math.abs(el.scrollLeft - (child.offsetLeft - 16)) > 4) {
+        el.scrollTo({ left: child.offsetLeft - 16, behavior: initial ? 'auto' : 'smooth' });
+      }
+    };
+    if (initial) {
+      const id = window.requestAnimationFrame(syncPos);
+      return () => window.cancelAnimationFrame(id);
     }
+    syncPos();
   }, [active]);
+
+  function nearestIndex(el: HTMLDivElement): number {
+    const first = el.children[0] as HTMLElement | undefined;
+    if (!first) return 0;
+    const step = first.offsetWidth + 10;
+    return Math.min(count - 1, Math.max(0, Math.round(el.scrollLeft / step)));
+  }
 
   function onScroll() {
     const el = track.current;
+    if (!el || drag.current.down) return;
+    const i = nearestIndex(el);
+    if (i !== active) onActiveChange(i);
+  }
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType === 'touch' || (e.target as HTMLElement).closest('button')) return;
+    const el = track.current;
     if (!el) return;
-    const first = el.children[0] as HTMLElement | undefined;
-    if (!first) return;
-    const step = first.offsetWidth + 10;
-    const i = Math.min(count - 1, Math.max(0, Math.round(el.scrollLeft / step)));
+    drag.current = { down: true, startX: e.clientX, scrollLeft: el.scrollLeft };
+    el.classList.add('dragging');
+    el.setPointerCapture(e.pointerId);
+  }
+
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const el = track.current;
+    if (!el || !drag.current.down) return;
+    el.scrollLeft = drag.current.scrollLeft - (e.clientX - drag.current.startX) * 1.1;
+  }
+
+  function onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    const el = track.current;
+    if (!el || !drag.current.down) return;
+    drag.current.down = false;
+    el.classList.remove('dragging');
+    if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    const i = nearestIndex(el);
+    const child = el.children[i] as HTMLElement | undefined;
+    if (child) el.scrollTo({ left: child.offsetLeft - 16, behavior: 'smooth' });
     if (i !== active) onActiveChange(i);
   }
 
   return (
     <section aria-label="Balances">
       <div className="carousel-shell">
-        <div className="carousel-track" ref={track} onScroll={onScroll}>
+        <div
+          className="carousel-track"
+          ref={track}
+          onScroll={onScroll}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+        >
           {/* Slide 0: Total Balance */}
           <div className="glass-hero slide">
             <div className="label">Total Balance · All Sources</div>
@@ -80,7 +139,8 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
                 key={s.id}
                 className="glass-hero slide"
                 style={{
-                  background: `linear-gradient(135deg, color-mix(in srgb, ${s.accent} 18%, transparent), var(--glass-bg-strong) 72%)`,
+                  backgroundColor: 'var(--glass-bg-strong)',
+                  backgroundImage: slideTintGradient(s.accent),
                 }}
               >
                 <div className="row between">
@@ -99,7 +159,7 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
                   {s.isHub ? (
                     <>
                       <span className="badge nowrap" style={{ background: s.accentSoft, color: s.accent }}>
-                        {hubBuckets} buckets
+                        {hubBuckets} {hubBuckets === 1 ? 'bucket' : 'buckets'}
                       </span>
                       {travel && (
                         <span className="badge num nowrap" style={{ background: 'var(--pill-bg)', color: 'var(--text-secondary)' }}>
@@ -131,21 +191,6 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
             );
           })}
         </div>
-
-        <button
-          className="carousel-arrow left"
-          onClick={() => onActiveChange((active - 1 + count) % count)}
-          aria-label="Previous card"
-        >
-          <Icon name="chevronLeft" size={14} />
-        </button>
-        <button
-          className="carousel-arrow right"
-          onClick={() => onActiveChange((active + 1) % count)}
-          aria-label="Next card"
-        >
-          <Icon name="chevronRight" size={14} />
-        </button>
       </div>
 
       <div className="dots" role="tablist" aria-label="Balance cards">

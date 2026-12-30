@@ -6,10 +6,12 @@ It is **local-first**: everything is stored on your device and works offline wit
 
 ## Features
 
-- **Home (`Balance`)**: Swipeable 4-slide glass hero carousel (`Total`, `Cash`, `Maya`, `MariBank`) synced with per-source balance cards and latest ledger activity.
-- **Action (`Action`)**: One-tap custom Quick Action presets, `Deduct` / `Add` manual entry with live source pills, and recent activity management.
-- **Savings (`Savings`)**: Virtual percentage buckets backed live by `Maya`, interactive 100%-validated split sliders, balance testing/adjustments, and **Travel Funds** drill-down (`%` or fixed `₱` goal allocations).
-- **Day & Night Glassmorphism**: Instant Day/Night theme switch with persistent preference and detached floating glass dock navigation.
+- **Adaptive Mobile, Tablet & 16:9 Desktop UI**:
+  - **Mobile (`< 768px`)**: Swipeable 4-slide Balance Carousel, animated per-transaction floating glass cards, 3-tab bottom thumb dock (`Home`, `Action`, `Savings`), and bottom-sheet modals.
+  - **Tablet (`768–1023px`)**: Centered `760px` rounded glass canvas with centered modal dialogs.
+  - **Desktop (`>= 1024px`)**: Floating top glass pill bar (`Overview`, `Savings`, `Ledger`, `Insights`), 2×2 Sources Bento + Sticky Right Action Rail, Savings Master-Detail Split View, sticky-header Ledger + CSV export, monthly Insights charts, centered glass dialogs, and keyboard shortcuts (`1`–`4`, `K`/`Cmd+K`, `T`, `Esc`).
+- **Dynamic Savings Categories**: Virtual percentage categories backed live by `Maya`, `+ Add Category`, 100%-validated split sliders, and `%` or fixed `₱` sub-allocations inside every category.
+- **Day & Night Glassmorphism**: Instant Day/Night theme switch with persistent preference.
 
 ## How it works
 

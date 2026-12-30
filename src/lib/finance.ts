@@ -34,6 +34,38 @@ export function relativeTime(iso: string): string {
   return then.toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
 }
 
+export function formatTxDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+export function formatAxisTick(val: number): string {
+  if (val <= 0) return '₱0';
+  if (val >= 1000) {
+    const k = val / 1000;
+    return `₱${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+  }
+  return `₱${Math.round(val)}`;
+}
+
+export function isTransferLabel(label: string): boolean {
+  return /\btransfer\b/i.test(label);
+}
+
+export function sourceTintClass(accent: string): string {
+  if (accent.includes('amber')) return 'tint-amber';
+  if (accent.includes('teal')) return 'tint-teal';
+  if (accent.includes('sky')) return 'tint-sky';
+  if (accent.includes('indigo')) return 'tint-indigo';
+  return '';
+}
+
 export function totalBalance(sources: Source[]): number {
   return round2(sources.reduce((sum, s) => sum + s.balance, 0));
 }

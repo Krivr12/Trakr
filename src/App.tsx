@@ -1,16 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import './styles/tokens.css';
+import { PresetSheet, QuickLogSheet, type ManualDraft } from './components/ActionModals';
+import DesktopTopBar from './components/DesktopTopBar';
 import FloatingDock, { type Tab } from './components/FloatingDock';
 import Icon from './components/Icon';
 import { BottomSheet, Toast } from './components/ui';
+import { useIsDesktop } from './hooks/useMediaQuery';
+import { useRoute, type RouteView } from './hooks/useRoute';
 import { useTrakrData } from './hooks/useTrakrData';
 import { countDirty, db } from './lib/db';
-import { ensureSeed } from './lib/repo';
+import { ensureSeed, resetStarterData } from './lib/repo';
 import { syncNow, SyncError, type CloudConfig } from './lib/sync';
 import ActionScreen from './screens/ActionScreen';
 import BucketDetailScreen from './screens/BucketDetailScreen';
+import DesktopOverviewScreen from './screens/DesktopOverviewScreen';
 import HomeScreen from './screens/HomeScreen';
+import InsightsScreen from './screens/InsightsScreen';
+import LedgerScreen, { type LedgerFilter } from './screens/LedgerScreen';
 import SavingsScreen from './screens/SavingsScreen';
 
 /** Catches render errors so a bad component never blanks the whole app. */
@@ -29,16 +36,35 @@ export class TrakrErrorBoundary extends React.Component<{ children: React.ReactN
 
 type Theme = 'light' | 'dark';
 type SyncState = { kind: 'idle' | 'busy' | 'ok' | 'error'; message: string };
+type ActiveModal = 'quickLog' | 'newPreset' | null;
 
 export default function App(cloud: CloudConfig) {
   const { data, loading } = useTrakrData();
-  const [tab, setTab] = useState<Tab>('home');
-  const [bucketId, setBucketId] = useState<string | null>(null);
-  const [slide, setSlide] = useState(0);
+  const isDesktop = useIsDesktop();
+  const { route, navigate } = useRoute();
+
+  // Shared state across Mobile / Tablet / Desktop so live window resizing never drops drafts or filters
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [selectedBucketId, setSelectedBucketId] = useState<string | null>(route.bucketId);
+  const [manualDraft, setManualDraft] = useState<ManualDraft>({
+    kind: 'deduct',
+    sourceId: '',
+    amount: '',
+    note: '',
+  });
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>({
+    search: '',
+    sourceId: 'all',
+    dir: 'all',
+  });
+  const [excludeTransfers, setExcludeTransfers] = useState(false);
+
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('trakr-theme') === 'dark' ? 'dark' : 'light'));
   const [sync, setSync] = useState<SyncState>({ kind: 'idle', message: 'Local' });
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [setupSql, setSetupSql] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState('');
+  const [armedReset, setArmedReset] = useState(false);
+  const [toastState, setToastState] = useState<{ msg: string; isError: boolean }>({ msg: '', isError: false });
   const toastTimer = useRef<number | undefined>(undefined);
 
   const dirty = useLiveQuery(countDirty, [data], 0) ?? 0;
@@ -49,15 +75,64 @@ export default function App(cloud: CloudConfig) {
   }, []);
 
   useEffect(() => {
+    if (route.bucketId) setSelectedBucketId(route.bucketId);
+  }, [route.bucketId]);
+
+  useEffect(() => {
     document.body.setAttribute('data-theme', theme);
     localStorage.setItem('trakr-theme', theme);
   }, [theme]);
 
-  const toast = useCallback((message: string) => {
+  useEffect(() => {
+    if (!armedReset) return;
+    const t = window.setTimeout(() => setArmedReset(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [armedReset]);
+
+  const toast = useCallback((message: string, isError = false) => {
     window.clearTimeout(toastTimer.current);
-    setToastMsg(message);
-    toastTimer.current = window.setTimeout(() => setToastMsg(''), 2200);
+    setToastState({ msg: message, isError });
+    toastTimer.current = window.setTimeout(() => setToastState((prev) => ({ ...prev, msg: '' })), 2600);
   }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
+
+  // Global desktop keyboard shortcuts (1-4 views, K/Cmd+K quick log, T theme, Esc close modal)
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (activeModal) setActiveModal(null);
+        else if (setupSql) setSetupSql(null);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveModal('quickLog');
+        return;
+      }
+      const el = document.activeElement as HTMLElement | null;
+      const tag = (el?.tagName ?? '').toLowerCase();
+      if (tag === 'input' || tag === 'select' || tag === 'textarea' || el?.isContentEditable) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '1') navigate('overview');
+      else if (e.key === '2') navigate('savings');
+      else if (e.key === '3') navigate('ledger');
+      else if (e.key === '4') navigate('insights');
+      else if (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setActiveModal('quickLog');
+      } else if (e.key.toLowerCase() === 't') {
+        toggleTheme();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeModal, setupSql, navigate, toggleTheme]);
 
   async function onSync() {
     setSync({ kind: 'busy', message: 'Syncing…' });
@@ -69,57 +144,272 @@ export default function App(cloud: CloudConfig) {
       const err = e instanceof SyncError ? e : null;
       setSync({ kind: 'error', message: err?.code === 'NOT_CONFIGURED' ? 'Local only' : 'Sync failed' });
       if (err?.sql) setSetupSql(err.sql);
-      toast(err?.message ?? 'Sync failed');
+      toast(err?.message ?? 'Sync failed', true);
     }
   }
 
-  const dotClass = sync.kind === 'busy' ? 'busy' : dirty > 0 || sync.kind === 'error' ? 'warn' : lastSync ? 'ok' : '';
-  const label = sync.kind === 'busy' ? 'Syncing…' : dirty > 0 ? `${dirty} to sync` : lastSync ? 'Synced' : 'Local';
+  async function handleResetStarter() {
+    if (!armedReset) {
+      setArmedReset(true);
+      return;
+    }
+    setArmedReset(false);
+    setSelectedSourceId(null);
+    setSelectedBucketId(null);
+    await resetStarterData();
+    toast('Starter data restored (₱25,095.00)');
+  }
 
-  const controls = (
+  const updateManualDraft = useCallback((patch: Partial<ManualDraft>) => {
+    setManualDraft((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const updateLedgerFilter = useCallback((patch: Partial<LedgerFilter>) => {
+    setLedgerFilter((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const dotClass = sync.kind === 'busy' ? 'busy' : dirty > 0 || sync.kind === 'error' ? 'warn' : lastSync ? 'ok' : '';
+  const syncLabel = sync.kind === 'busy' ? 'Syncing…' : dirty > 0 ? `${dirty} to sync` : lastSync ? 'Synced' : 'Local';
+
+  // Mobile / Tablet compact header controls
+  const mobileControls = (
     <div className="head-actions">
-      <button className="sync-pill" onClick={() => void onSync()} disabled={sync.kind === 'busy'} aria-label="Sync with cloud">
+      <button
+        type="button"
+        className="sync-pill"
+        onClick={() => void onSync()}
+        disabled={sync.kind === 'busy'}
+        aria-label="Sync with cloud"
+      >
         <span className={`sync-dot ${dotClass}`} />
-        {label}
+        {syncLabel}
       </button>
-      <button className="icon-btn" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label="Toggle theme">
+      {route.view !== 'insights' && (
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => navigate('insights')}
+          aria-label="Open Insights"
+          title="Monthly Insights"
+        >
+          <Icon name="insights" size={14} />
+        </button>
+      )}
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={toggleTheme}
+        aria-label="Toggle theme"
+        title="Toggle Day / Night"
+      >
         <Icon name={theme === 'light' ? 'moon' : 'sun'} size={14} />
       </button>
     </div>
   );
 
-  function changeTab(t: Tab) {
-    setTab(t);
-    setBucketId(null);
+  const activeDockTab: Tab =
+    route.view === 'action'
+      ? 'action'
+      : route.view === 'savings' || route.view === 'detail'
+        ? 'savings'
+        : 'home';
+
+  function handleDockChange(tab: Tab) {
+    const viewMap: Record<Tab, RouteView> = {
+      home: 'overview',
+      action: 'action',
+      savings: 'savings',
+    };
+    navigate(viewMap[tab]);
   }
+
+  const isBooting = loading || data.sources.length === 0;
+  const effectiveDetailBucketId =
+    route.bucketId ??
+    selectedBucketId ??
+    data.buckets.find((b) => b.name.toLowerCase().includes('travel'))?.id ??
+    data.buckets[0]?.id ??
+    '';
 
   return (
     <div className="app-shell">
+      <div className="ambient-mesh" aria-hidden="true">
+        <div className="ambient-blob b1" />
+        <div className="ambient-blob b2" />
+        <div className="ambient-blob b3" />
+      </div>
+
       <div className="phone">
         <div className="mesh-blob mesh-1" />
         <div className="mesh-blob mesh-2" />
         <div className="mesh-blob mesh-3" />
 
-        {loading || data.sources.length === 0 ? (
-          <div className="screen"><p className="muted">Loading…</p></div>
-        ) : tab === 'home' ? (
-          <HomeScreen
-            data={data}
-            controls={controls}
-            activeSlide={slide}
-            onSlideChange={setSlide}
-            onOpenSavings={() => changeTab('savings')}
-          />
-        ) : tab === 'action' ? (
-          <ActionScreen data={data} controls={controls} toast={toast} />
-        ) : bucketId ? (
-          <BucketDetailScreen data={data} bucketId={bucketId} controls={controls} toast={toast} onBack={() => setBucketId(null)} />
+        {isDesktop ? (
+          <>
+            <DesktopTopBar
+              activeView={route.view}
+              onNavigate={(v) => navigate(v)}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              syncLabel={syncLabel}
+              syncDotClass={dotClass}
+              syncBusy={sync.kind === 'busy'}
+              onSync={() => void onSync()}
+              onOpenQuickLog={() => setActiveModal('quickLog')}
+            />
+
+            <main className="desktop-main">
+              {isBooting ? (
+                <div className="glass-card muted">Loading…</div>
+              ) : route.view === 'savings' || route.view === 'detail' ? (
+                <SavingsScreen
+                  data={data}
+                  isDesktop
+                  controls={null}
+                  selectedBucketId={selectedBucketId}
+                  onSelectBucket={(id) => {
+                    setSelectedBucketId(id);
+                    if (route.view === 'detail') navigate('detail', id);
+                  }}
+                  onOpenBucketMobile={(id) => {
+                    setSelectedBucketId(id);
+                    navigate('detail', id);
+                  }}
+                  toast={toast}
+                />
+              ) : route.view === 'ledger' ? (
+                <LedgerScreen
+                  data={data}
+                  isDesktop
+                  controls={null}
+                  filter={ledgerFilter}
+                  onFilterChange={updateLedgerFilter}
+                  onOpenQuickLog={() => setActiveModal('quickLog')}
+                  onBackMobile={() => navigate('overview')}
+                  toast={toast}
+                />
+              ) : route.view === 'insights' ? (
+                <InsightsScreen
+                  data={data}
+                  isDesktop
+                  controls={null}
+                  excludeTransfers={excludeTransfers}
+                  onToggleExcludeTransfers={() => setExcludeTransfers((v) => !v)}
+                  onBackMobile={() => navigate('overview')}
+                />
+              ) : (
+                <DesktopOverviewScreen
+                  data={data}
+                  selectedSourceId={selectedSourceId}
+                  onSelectSource={setSelectedSourceId}
+                  manualDraft={manualDraft}
+                  onManualChange={updateManualDraft}
+                  focusManualSignal={route.view === 'action'}
+                  onOpenNewPreset={() => setActiveModal('newPreset')}
+                  onNavigate={(v) => navigate(v)}
+                  toast={toast}
+                />
+              )}
+            </main>
+
+            <footer className="shortcut-footer">
+              <div className="row" style={{ gap: 14 }}>
+                <span><kbd>1</kbd>–<kbd>4</kbd> Switch views</span>
+                <span><kbd>K</kbd> Quick Log</span>
+                <span><kbd>T</kbd> Day / Night</span>
+                <span><kbd>Esc</kbd> Close modal</span>
+              </div>
+              <button
+                type="button"
+                className="link-btn"
+                style={{
+                  color: armedReset ? 'var(--rose)' : 'var(--text-muted)',
+                  fontWeight: armedReset ? 600 : 500,
+                }}
+                onClick={() => void handleResetStarter()}
+              >
+                {armedReset ? 'Click again to reset starter data' : 'Reset starter data (₱25,095.00)'}
+              </button>
+            </footer>
+          </>
         ) : (
-          <SavingsScreen data={data} controls={controls} toast={toast} onOpenBucket={setBucketId} />
+          <>
+            {isBooting ? (
+              <div className="screen"><p className="muted">Loading…</p></div>
+            ) : route.view === 'action' ? (
+              <ActionScreen
+                data={data}
+                controls={mobileControls}
+                manualDraft={manualDraft}
+                onManualChange={updateManualDraft}
+                onOpenNewPreset={() => setActiveModal('newPreset')}
+                toast={toast}
+              />
+            ) : route.view === 'savings' ? (
+              <SavingsScreen
+                data={data}
+                isDesktop={false}
+                controls={mobileControls}
+                selectedBucketId={selectedBucketId}
+                onSelectBucket={setSelectedBucketId}
+                onOpenBucketMobile={(id) => {
+                  setSelectedBucketId(id);
+                  navigate('detail', id);
+                }}
+                toast={toast}
+              />
+            ) : route.view === 'detail' ? (
+              <BucketDetailScreen
+                data={data}
+                bucketId={effectiveDetailBucketId}
+                controls={mobileControls}
+                toast={toast}
+                onBack={() => navigate('savings')}
+              />
+            ) : route.view === 'ledger' ? (
+              <LedgerScreen
+                data={data}
+                isDesktop={false}
+                controls={mobileControls}
+                filter={ledgerFilter}
+                onFilterChange={updateLedgerFilter}
+                onOpenQuickLog={() => setActiveModal('quickLog')}
+                onBackMobile={() => navigate('overview')}
+                toast={toast}
+              />
+            ) : route.view === 'insights' ? (
+              <InsightsScreen
+                data={data}
+                isDesktop={false}
+                controls={mobileControls}
+                excludeTransfers={excludeTransfers}
+                onToggleExcludeTransfers={() => setExcludeTransfers((v) => !v)}
+                onBackMobile={() => navigate('overview')}
+              />
+            ) : (
+              <HomeScreen
+                data={data}
+                controls={mobileControls}
+                selectedSourceId={selectedSourceId}
+                onSelectSource={setSelectedSourceId}
+                onOpenSavings={() => navigate('savings')}
+                onOpenLedger={() => navigate('ledger')}
+              />
+            )}
+
+            <FloatingDock active={activeDockTab} onChange={handleDockChange} />
+          </>
         )}
 
-        <FloatingDock active={tab} onChange={changeTab} />
-        <Toast message={toastMsg} />
+        <Toast message={toastState.msg} isError={toastState.isError} />
+
+        {activeModal === 'quickLog' && !isBooting && (
+          <QuickLogSheet data={data} onClose={() => setActiveModal(null)} toast={toast} />
+        )}
+
+        {activeModal === 'newPreset' && !isBooting && (
+          <PresetSheet data={data} onClose={() => setActiveModal(null)} toast={toast} />
+        )}
 
         {setupSql && (
           <BottomSheet title="Set up your cloud database" onClose={() => setSetupSql(null)}>
@@ -128,7 +418,11 @@ export default function App(cloud: CloudConfig) {
                 Your Supabase project has no Trakr tables yet. Copy this SQL, run it in the Supabase SQL editor, then press Sync again.
               </p>
               <textarea className="sql-box" readOnly value={setupSql} />
-              <button className="cta" onClick={() => void navigator.clipboard.writeText(setupSql).then(() => toast('SQL copied'))}>
+              <button
+                type="button"
+                className="cta"
+                onClick={() => void navigator.clipboard.writeText(setupSql).then(() => toast('SQL copied'))}
+              >
                 Copy SQL
               </button>
             </div>

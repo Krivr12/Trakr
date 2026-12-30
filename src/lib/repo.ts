@@ -82,10 +82,10 @@ export function ensureSeed(): Promise<void> {
 
     if (bucketCount === 0) {
       const buckets = [
-        ['Emergency Funds', 40, '#0d9488', 'var(--teal-soft)', 'Unallocated · Ready', false],
+        ['Emergency Funds', 40, '#0d9488', 'var(--teal-soft)', 'Unallocated · Ready', true],
         ['Travel Funds', 40, '#0284c7', 'var(--sky-soft)', 'Drill-down enabled', true],
-        ['Savings', 10, '#4f46e5', 'var(--indigo-soft)', 'Long-term reserve', false],
-        ['Wants', 10, '#d97706', 'var(--amber-soft)', 'Guilt-free spend', false],
+        ['Savings', 10, '#4f46e5', 'var(--indigo-soft)', 'Long-term reserve', true],
+        ['Wants', 10, '#d97706', 'var(--amber-soft)', 'Guilt-free spend', true],
       ] as const;
       for (const [i, b] of buckets.entries()) {
         const id = newId();
@@ -100,7 +100,7 @@ export function ensureSeed(): Promise<void> {
           has_drilldown: b[5],
           sort_order: i + 1,
         });
-        if (b[5]) {
+        if (b[0] === 'Travel Funds') {
           await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Vietnam', mode: 'percent', value: 20, color_hex: '#0d9488', sort_order: 1 });
           await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Japan', mode: 'percent', value: 80, color_hex: '#0284c7', sort_order: 2 });
         }
@@ -153,6 +153,38 @@ export const removeQuickAction = (id: string) => deleteLocal('quick_actions', id
 export const removeTransaction = (id: string) => deleteLocal('transactions', id);
 export const removeAllocation = (id: string) => deleteLocal('bucket_allocations', id);
 
+export async function addBucket(input: {
+  backingSourceId: string;
+  name: string;
+  percent: number;
+  color: string;
+  soft: string;
+  subtext: string;
+}): Promise<string> {
+  const id = newId();
+  const sortOrder = (await db.savings_buckets.count()) + 1;
+  await saveLocal('savings_buckets', {
+    id,
+    backing_source_id: input.backingSourceId,
+    name: input.name.trim(),
+    percent: round2(Math.max(0, Math.min(100, input.percent))),
+    color_hex: input.color,
+    soft_token: input.soft,
+    subtext: input.subtext.trim() || 'Tap to divide',
+    has_drilldown: true,
+    sort_order: sortOrder,
+  });
+  return id;
+}
+
+export async function removeBucket(bucketId: string): Promise<void> {
+  const children = await db.bucket_allocations.where('bucket_id').equals(bucketId).toArray();
+  for (const child of children) {
+    if (!child.deleted_at) await deleteLocal('bucket_allocations', child.id);
+  }
+  await deleteLocal('savings_buckets', bucketId);
+}
+
 /** Atomic, validated split update (must total exactly 100%). */
 export async function saveSplits(splits: { id: string; percent: number }[]): Promise<void> {
   const total = round2(splits.reduce((s, x) => s + x.percent, 0));
@@ -189,6 +221,22 @@ export async function updateAllocation(id: string, patch: { mode?: 'percent' | '
     next.value = round2(patch.value);
   }
   await saveLocal('bucket_allocations', next);
+}
+
+/** Resets local state to the ₱25,095.00 starter dataset (tombstoning existing rows if ever synced). */
+export async function resetStarterData(): Promise<void> {
+  const hadSync = Boolean(await db.meta.get('lastSyncAt'));
+  if (hadSync) {
+    for (const table of SYNC_TABLES) {
+      const liveRows = await db[table].filter((r) => !r.deleted_at).toArray();
+      for (const row of liveRows) await deleteLocal(table, row.id);
+    }
+  } else {
+    for (const table of SYNC_TABLES) await db[table].clear();
+  }
+  await db.meta.delete('seeded');
+  seeding = null;
+  await ensureSeed();
 }
 
 export { SYNC_TABLES };
