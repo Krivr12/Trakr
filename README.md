@@ -4,7 +4,12 @@
 
 It is **local-first**: everything is stored on your device and works offline with zero configuration. Optionally, connect your own **Supabase** project and press **Sync** to back up and share data across devices.
 
-> **Status:** early development. The local database and the cloud sync engine work; the full UI is still being ported from the design prototype (`src/App.tsx` is currently a minimal shell).
+## Features
+
+- **Home (`Balance`)**: Swipeable 4-slide glass hero carousel (`Total`, `Cash`, `Maya`, `MariBank`) synced with per-source balance cards and latest ledger activity.
+- **Action (`Action`)**: One-tap custom Quick Action presets, `Deduct` / `Add` manual entry with live source pills, and recent activity management.
+- **Savings (`Savings`)**: Virtual percentage buckets backed live by `Maya`, interactive 100%-validated split sliders, balance testing/adjustments, and **Travel Funds** drill-down (`%` or fixed `₱` goal allocations).
+- **Day & Night Glassmorphism**: Instant Day/Night theme switch with persistent preference and detached floating glass dock navigation.
 
 ## How it works
 
@@ -71,13 +76,20 @@ Import the repo, set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_BOOTST
 ## Project structure
 
 ```text
-api/bootstrap.ts     Optional serverless route: applies sql/init.sql using DATABASE_URL
-scripts/init-db.mjs  CLI version of the same bootstrap
-sql/init.sql         Idempotent schema, RLS policies, view and RPCs
-sql/seed.sql         Optional sample data (reference only; rows need a user_id)
-src/lib/db.ts        Dexie local database + local write helpers
-src/lib/sync.ts      Sync engine (schema check, pull, push)
-src/App.tsx          App shell
+api/bootstrap.ts              Optional serverless route: applies sql/init.sql using DATABASE_URL
+scripts/init-db.mjs           CLI version of the same bootstrap
+sql/init.sql                  Idempotent schema, RLS policies, view and RPCs
+sql/seed.sql                  Optional reference seed SQL
+src/components/               FloatingDock, BalanceCarousel, SourceCard, Icon, BottomSheet & Toast
+src/screens/                  HomeScreen, ActionScreen, SavingsScreen, BucketDetailScreen
+src/hooks/useTrakrData.ts     Live reactive Dexie query hook with derived balances
+src/lib/db.ts                 Dexie local database + local write/tombstone helpers
+src/lib/finance.ts            PHP currency formatters & cascading bucket/allocation math
+src/lib/repo.ts               First-run local seed + ledger, preset, split & allocation mutations
+src/lib/sync.ts               Supabase sync engine (anonymous auth, schema check, LWW pull, push)
+src/styles/tokens.css         Day & Night glassmorphism design tokens and layout styles
+src/types/trakr.ts            Shared TypeScript domain interfaces
+src/App.tsx                   App shell, theme controller, sync pill & SQL setup sheet
 ```
 
 ## Security notes
