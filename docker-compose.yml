@@ -1,0 +1,29 @@
+services:
+  # Runs once before nginx starts: applies the idempotent schema to Supabase.
+  # Safely exits as a no-op if DATABASE_URL is empty.
+  db-init:
+    build:
+      context: .
+      target: db-init
+    container_name: trakr-db-init
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+      PGSSLMODE: ${PGSSLMODE:-}
+    restart: "no"
+
+  # Compiled Vite SPA served by nginx on http://localhost:8080
+  trakr:
+    build:
+      context: .
+      target: web
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
+        VITE_BOOTSTRAP_ENDPOINT: ${VITE_BOOTSTRAP_ENDPOINT:-}
+    container_name: trakr-web
+    ports:
+      - "${TRAKR_PORT:-8080}:80"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
