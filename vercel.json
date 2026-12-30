@@ -1,16 +1,16 @@
 {
-"framework": "vite",
-"buildCommand": "npm run build",
-"outputDirectory": "dist",
-"functions": {
-"api/bootstrap.ts": {
-"includeFiles": "sql/"
-}
-},
-"rewrites": [
-{
-"source": "/((?!api/).*)",
-"destination": "/index.html"
-}
-]
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/bootstrap.ts": {
+      "includeFiles": "sql/*.sql"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
 }
