@@ -58,12 +58,37 @@ export function isTransferLabel(label: string): boolean {
   return /\btransfer\b/i.test(label);
 }
 
-export function sourceTintClass(accent: string): string {
+export function sourceTintClass(accent: string, name?: string): string {
+  const n = (name ?? '').trim().toLowerCase();
+  if (n === 'cash') return 'tint-cash';
+  if (n === 'maya') return 'tint-maya';
+  if (n === 'maribank') return 'tint-maribank';
+  if (n === 'gcash') return 'tint-gcash';
   if (accent.includes('amber')) return 'tint-cash';
   if (accent.includes('teal')) return 'tint-maya';
   if (accent.includes('orange')) return 'tint-maribank';
   if (accent.includes('sky') || accent.includes('indigo')) return 'tint-gcash';
   return 'tint-gcash';
+}
+
+const SOURCE_ORDER = ['maribank', 'gcash', 'maya', 'cash'];
+const CAROUSEL_ORDER = ['cash', 'maribank', 'gcash', 'maya'];
+
+function rankByName(name: string, order: string[]): number {
+  const idx = order.indexOf(name.trim().toLowerCase());
+  return idx === -1 ? order.length : idx;
+}
+
+export function sortSources(sources: Source[]): Source[] {
+  return [...sources].sort(
+    (a, b) => rankByName(a.name, SOURCE_ORDER) - rankByName(b.name, SOURCE_ORDER) || a.sortOrder - b.sortOrder,
+  );
+}
+
+export function getCarouselSources(sources: Source[]): Source[] {
+  return [...sources].sort(
+    (a, b) => rankByName(a.name, CAROUSEL_ORDER) - rankByName(b.name, CAROUSEL_ORDER) || a.sortOrder - b.sortOrder,
+  );
 }
 
 export function totalBalance(sources: Source[]): number {

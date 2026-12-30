@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { bucketAmount, formatPHP, formatPHPCompact, sourceTintClass, todayNet, totalBalance } from '../lib/finance';
+import { bucketAmount, formatPHP, formatPHPCompact, getCarouselSources, sourceTintClass, todayNet, totalBalance } from '../lib/finance';
 import type { Bucket, Source, Tx } from '../types/trakr';
 import SourceIcon from './SourceIcon';
 
@@ -17,7 +17,7 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
   const track = useRef<HTMLDivElement>(null);
   const didMount = useRef(false);
   const drag = useRef<{ down: boolean; startX: number; scrollLeft: number }>({ down: false, startX: 0, scrollLeft: 0 });
-  const slides = sources.filter((s) => s.showInCarousel);
+  const slides = getCarouselSources(sources);
   const count = slides.length + 1;
   const total = totalBalance(sources);
   const net = todayNet(transactions);
@@ -128,7 +128,7 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
             return (
               <div
                 key={s.id}
-                className={`glass-hero slide ${sourceTintClass(s.accent)}`}
+                className={`glass-hero slide ${sourceTintClass(s.accent, s.name)}`}
               >
                 <div className="row between">
                   <div className="label nowrap">

@@ -48,11 +48,11 @@
   --sky: #1d4ed8;     --sky-soft: #dbeafe;
   --indigo: #4f46e5;  --indigo-soft: #e0e7ff;
 
-  /* Solid pastel source cards */
-  --source-cash-bg: #fff8e7;     --source-cash-border: #fde68a;
-  --source-maya-bg: #eefaf2;     --source-maya-border: #bbf7d0;
-  --source-maribank-bg: #fff3e6; --source-maribank-border: #fed7aa;
-  --source-gcash-bg: #eff6ff;    --source-gcash-border: #bfdbfe;
+  /* Bold brand-matched pastel source cards (Light) */
+  --source-cash-bg: #fef0c7;     --source-cash-border: #f59e0b;
+  --source-maya-bg: #dcfce7;     --source-maya-border: #22c55e;
+  --source-maribank-bg: #ffedd5; --source-maribank-border: #f97316;
+  --source-gcash-bg: #dbeafe;    --source-gcash-border: #3b82f6;
 }
 
 [data-theme='dark'] {
@@ -103,11 +103,11 @@
   --sky: #60a5fa;     --sky-soft: #1e3a8a;
   --indigo: #818cf8;  --indigo-soft: #312e81;
 
-  /* Solid pastel source cards */
-  --source-cash-bg: #262013;     --source-cash-border: #713f12;
-  --source-maya-bg: #11261b;     --source-maya-border: #166534;
-  --source-maribank-bg: #2a1a12; --source-maribank-border: #9a3412;
-  --source-gcash-bg: #12213b;    --source-gcash-border: #1e40af;
+  /* Bold brand-matched source cards (Dark) */
+  --source-cash-bg: #362709;     --source-cash-border: #d97706;
+  --source-maya-bg: #0c2e1c;     --source-maya-border: #16a34a;
+  --source-maribank-bg: #3b1c0b; --source-maribank-border: #ea580c;
+  --source-gcash-bg: #0e2447;    --source-gcash-border: #2563eb;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }

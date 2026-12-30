@@ -30,10 +30,10 @@ export function ensureSeed(): Promise<void> {
 
     // Opening balances chosen so starter transactions yield 1,845 / 10,000 / 12,450 / 800 (Total ₱25,095.00).
     const starterSources = [
-      { id: ids.cash, name: 'Cash', role: 'On Hand', icon: 'wallet', accent: 'amber', opening: hasExistingTxs ? 1845 : 1915, hub: false, carousel: true },
-      { id: ids.maya, name: 'Maya', role: 'Savings Hub', icon: 'vault', accent: 'teal', opening: hasExistingTxs ? 10000 : 7500, hub: true, carousel: true },
       { id: ids.maribank, name: 'MariBank', role: 'Main / Payroll', icon: 'bank', accent: 'orange', opening: hasExistingTxs ? 12450 : 14950, hub: false, carousel: true },
-      { id: ids.gcash, name: 'GCash', role: 'Backup', icon: 'phone', accent: 'sky', opening: hasExistingTxs ? 800 : 899, hub: false, carousel: false },
+      { id: ids.gcash, name: 'GCash', role: 'Backup', icon: 'phone', accent: 'sky', opening: hasExistingTxs ? 800 : 899, hub: false, carousel: true },
+      { id: ids.maya, name: 'Maya', role: 'Savings Hub', icon: 'vault', accent: 'teal', opening: hasExistingTxs ? 10000 : 7500, hub: true, carousel: true },
+      { id: ids.cash, name: 'Cash', role: 'On Hand', icon: 'wallet', accent: 'amber', opening: hasExistingTxs ? 1845 : 1915, hub: false, carousel: true },
     ];
 
     for (const [i, s] of starterSources.entries()) {

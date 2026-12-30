@@ -1,4 +1,4 @@
-import { formatPHP, relativeTime } from '../lib/finance';
+import { formatPHP, relativeTime, sourceTintClass } from '../lib/finance';
 import type { Source } from '../types/trakr';
 import Icon from './Icon';
 import SourceIcon from './SourceIcon';
@@ -14,7 +14,7 @@ export default function SourceCard({ source, bucketCount, highlighted, onClick }
   const tx = source.latestTx;
   return (
     <article
-      className={`glass-card source-card${highlighted ? ' highlight' : ''}`}
+      className={`glass-card source-card ${sourceTintClass(source.accent, source.name)}${highlighted ? ' highlight' : ''}`}
       style={{ ['--hl' as string]: source.accent, cursor: onClick ? 'pointer' : undefined }}
       onClick={onClick}
     >

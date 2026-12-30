@@ -4,6 +4,7 @@ import Icon from '../components/Icon';
 import SourceCard from '../components/SourceCard';
 import SourceIcon from '../components/SourceIcon';
 import TransactionCard from '../components/TransactionCard';
+import { getCarouselSources } from '../lib/finance';
 import { removeTransaction } from '../lib/repo';
 import type { Source, TrakrData } from '../types/trakr';
 
@@ -24,7 +25,7 @@ export default function HomeScreen({
   onOpenSavings,
   onOpenLedger,
 }: Props) {
-  const carouselSources = data.sources.filter((s) => s.showInCarousel);
+  const carouselSources = getCarouselSources(data.sources);
   const carouselIdx = selectedSourceId
     ? carouselSources.findIndex((s) => s.id === selectedSourceId)
     : -1;

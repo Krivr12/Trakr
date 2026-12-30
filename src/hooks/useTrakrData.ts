@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type SyncRow } from '../lib/db';
-import { round2 } from '../lib/finance';
+import { round2, sortSources } from '../lib/finance';
 import type { Allocation, Bucket, QuickAction, Source, TrakrData, Tx } from '../types/trakr';
 
 const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
@@ -29,28 +29,37 @@ export function useTrakrData(): { data: TrakrData; loading: boolean } {
       .map((r) => ({ id: r.id, sourceId: str(r.source_id), label: str(r.label), amount: num(r.amount), at: str(r.created_at, r.updated_at) }))
       .sort((x, y) => y.at.localeCompare(x.at));
 
-    const sources: Source[] = s
-      .filter(live)
-      .map((r) => {
-        const own = transactions.filter((x) => x.sourceId === r.id);
-        const latest = own[0];
-        const opening = num(r.balance);
-        return {
-          id: r.id,
-          name: str(r.name),
-          role: str(r.role),
-          icon: str(r.icon, 'wallet'),
-          accent: str(r.accent_token, 'var(--sky)'),
-          accentSoft: str(r.accent_soft_token, 'var(--sky-soft)'),
-          opening,
-          balance: round2(opening + own.reduce((sum, x) => sum + x.amount, 0)),
-          isHub: r.is_savings_hub === true,
-          showInCarousel: r.show_in_carousel !== false,
-          sortOrder: num(r.sort_order),
-          latestTx: latest ? { label: latest.label, amount: latest.amount, at: latest.at } : null,
-        };
-      })
-      .sort(byOrder);
+    const sources: Source[] = sortSources(
+      s
+        .filter(live)
+        .map((r) => {
+          const own = transactions.filter((x) => x.sourceId === r.id);
+          const latest = own[0];
+          const opening = num(r.balance);
+          const name = str(r.name);
+          const lower = name.trim().toLowerCase();
+          const defaultAccent =
+            lower === 'maribank'
+              ? { a: 'var(--orange)', s: 'var(--orange-soft)' }
+              : lower === 'gcash'
+                ? { a: 'var(--sky)', s: 'var(--sky-soft)' }
+                : null;
+          return {
+            id: r.id,
+            name,
+            role: str(r.role),
+            icon: str(r.icon, 'wallet'),
+            accent: defaultAccent ? defaultAccent.a : str(r.accent_token, 'var(--sky)'),
+            accentSoft: defaultAccent ? defaultAccent.s : str(r.accent_soft_token, 'var(--sky-soft)'),
+            opening,
+            balance: round2(opening + own.reduce((sum, x) => sum + x.amount, 0)),
+            isHub: r.is_savings_hub === true,
+            showInCarousel: true,
+            sortOrder: num(r.sort_order),
+            latestTx: latest ? { label: latest.label, amount: latest.amount, at: latest.at } : null,
+          };
+        }),
+    );
 
     const quickActions: QuickAction[] = q
       .filter(live)

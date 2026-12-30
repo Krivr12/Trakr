@@ -187,7 +187,7 @@ export default function DesktopOverviewScreen({
               return (
                 <article
                   key={src.id}
-                  className={`glass-card source-bento-card ${sourceTintClass(src.accent)}${isHighlighted ? ' highlighted' : ''}`}
+                  className={`glass-card source-bento-card ${sourceTintClass(src.accent, src.name)}${isHighlighted ? ' highlighted' : ''}`}
                   style={{ ['--hl' as string]: src.accent }}
                   onClick={() => onSelectSource(isHighlighted ? null : src.id)}
                 >
