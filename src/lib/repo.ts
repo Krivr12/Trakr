@@ -6,11 +6,12 @@ let seeding: Promise<void> | null = null;
 
 export function ensureSeed(): Promise<void> {
   seeding ??= (async () => {
+    const seededFlag = await db.meta.get('seeded');
+    if (seededFlag) return;
     const [bucketCount, qaCount] = await Promise.all([
       db.savings_buckets.filter((r) => !r.deleted_at).count(),
       db.quick_actions.filter((r) => !r.deleted_at).count(),
     ]);
-    if ((await db.meta.get('seeded')) && bucketCount > 0) return;
     if (bucketCount > 0 && qaCount > 0) {
       await db.meta.put({ key: 'seeded', value: '1' });
       return;
@@ -31,8 +32,8 @@ export function ensureSeed(): Promise<void> {
     const starterSources = [
       { id: ids.cash, name: 'Cash', role: 'On Hand', icon: 'wallet', accent: 'amber', opening: hasExistingTxs ? 1845 : 1915, hub: false, carousel: true },
       { id: ids.maya, name: 'Maya', role: 'Savings Hub', icon: 'vault', accent: 'teal', opening: hasExistingTxs ? 10000 : 7500, hub: true, carousel: true },
-      { id: ids.maribank, name: 'MariBank', role: 'Main / Payroll', icon: 'bank', accent: 'sky', opening: hasExistingTxs ? 12450 : 14950, hub: false, carousel: true },
-      { id: ids.gcash, name: 'GCash', role: 'Backup', icon: 'phone', accent: 'indigo', opening: hasExistingTxs ? 800 : 899, hub: false, carousel: false },
+      { id: ids.maribank, name: 'MariBank', role: 'Main / Payroll', icon: 'bank', accent: 'orange', opening: hasExistingTxs ? 12450 : 14950, hub: false, carousel: true },
+      { id: ids.gcash, name: 'GCash', role: 'Backup', icon: 'phone', accent: 'sky', opening: hasExistingTxs ? 800 : 899, hub: false, carousel: false },
     ];
 
     for (const [i, s] of starterSources.entries()) {
@@ -82,10 +83,10 @@ export function ensureSeed(): Promise<void> {
 
     if (bucketCount === 0) {
       const buckets = [
-        ['Emergency Funds', 40, '#0d9488', 'var(--teal-soft)', 'Unallocated · Ready', true],
-        ['Travel Funds', 40, '#0284c7', 'var(--sky-soft)', 'Drill-down enabled', true],
+        ['Emergency Funds', 40, '#22c55e', 'var(--teal-soft)', 'Unallocated · Ready', true],
+        ['Travel Funds', 40, '#2563eb', 'var(--sky-soft)', 'Drill-down enabled', true],
         ['Savings', 10, '#4f46e5', 'var(--indigo-soft)', 'Long-term reserve', true],
-        ['Wants', 10, '#d97706', 'var(--amber-soft)', 'Guilt-free spend', true],
+        ['Wants', 10, '#f97316', 'var(--orange-soft)', 'Guilt-free spend', true],
       ] as const;
       for (const [i, b] of buckets.entries()) {
         const id = newId();
@@ -101,8 +102,8 @@ export function ensureSeed(): Promise<void> {
           sort_order: i + 1,
         });
         if (b[0] === 'Travel Funds') {
-          await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Vietnam', mode: 'percent', value: 20, color_hex: '#0d9488', sort_order: 1 });
-          await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Japan', mode: 'percent', value: 80, color_hex: '#0284c7', sort_order: 2 });
+          await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Vietnam', mode: 'percent', value: 20, color_hex: '#22c55e', sort_order: 1 });
+          await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Japan', mode: 'percent', value: 80, color_hex: '#2563eb', sort_order: 2 });
         }
       }
     }
@@ -237,6 +238,37 @@ export async function resetStarterData(): Promise<void> {
   await db.meta.delete('seeded');
   seeding = null;
   await ensureSeed();
+}
+
+/**
+ * Deletes all transactions, categories, sub-allocations, and quick actions,
+ * and zeroes out the 4 sources (with updated solid theme colors) so the user
+ * can start fresh with personal data. Tombstones are preserved for Supabase sync.
+ */
+export async function clearAllPersonalData(): Promise<void> {
+  const tablesToClear = ['transactions', 'quick_actions', 'bucket_allocations', 'savings_buckets'] as const;
+  for (const table of tablesToClear) {
+    const liveRows = await db[table].filter((r) => !r.deleted_at).toArray();
+    for (const row of liveRows) await deleteLocal(table, row.id);
+  }
+
+  const liveSources = await db.sources.filter((r) => !r.deleted_at).toArray();
+  const colorMap: Record<string, { accent: string; soft: string }> = {
+    cash: { accent: 'var(--amber)', soft: 'var(--amber-soft)' },
+    maya: { accent: 'var(--teal)', soft: 'var(--teal-soft)' },
+    maribank: { accent: 'var(--orange)', soft: 'var(--orange-soft)' },
+    gcash: { accent: 'var(--sky)', soft: 'var(--sky-soft)' },
+  };
+  for (const s of liveSources) {
+    const key = String(s.name ?? '').trim().toLowerCase();
+    const mapped = colorMap[key];
+    await saveLocal('sources', {
+      id: s.id,
+      balance: 0,
+      ...(mapped ? { accent_token: mapped.accent, accent_soft_token: mapped.soft } : {}),
+    });
+  }
+  await db.meta.put({ key: 'seeded', value: '1' });
 }
 
 export { SYNC_TABLES };

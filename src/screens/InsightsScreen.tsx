@@ -9,7 +9,7 @@ import {
 } from '../lib/finance';
 import type { TrakrData } from '../types/trakr';
 
-const RANK_COLORS = ['#0284c7', '#0d9488', '#4f46e5', '#d97706', '#e11d48', '#64748b'];
+const RANK_COLORS = ['#2563eb', '#22c55e', '#f97316', '#eab308', '#dc2626', '#64748b'];
 
 function localYearMonth(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;

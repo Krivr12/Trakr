@@ -10,7 +10,7 @@ import { useIsDesktop } from './hooks/useMediaQuery';
 import { useRoute, type RouteView } from './hooks/useRoute';
 import { useTrakrData } from './hooks/useTrakrData';
 import { countDirty, db } from './lib/db';
-import { ensureSeed, resetStarterData } from './lib/repo';
+import { clearAllPersonalData, ensureSeed, resetStarterData } from './lib/repo';
 import { syncNow, SyncError, type CloudConfig } from './lib/sync';
 import ActionScreen from './screens/ActionScreen';
 import BucketDetailScreen from './screens/BucketDetailScreen';
@@ -64,6 +64,7 @@ export default function App(cloud: CloudConfig) {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [setupSql, setSetupSql] = useState<string | null>(null);
   const [armedReset, setArmedReset] = useState(false);
+  const [armedClear, setArmedClear] = useState(false);
   const [toastState, setToastState] = useState<{ msg: string; isError: boolean }>({ msg: '', isError: false });
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -88,6 +89,12 @@ export default function App(cloud: CloudConfig) {
     const t = window.setTimeout(() => setArmedReset(false), 3000);
     return () => window.clearTimeout(t);
   }, [armedReset]);
+
+  useEffect(() => {
+    if (!armedClear) return;
+    const t = window.setTimeout(() => setArmedClear(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [armedClear]);
 
   const toast = useCallback((message: string, isError = false) => {
     window.clearTimeout(toastTimer.current);
@@ -160,6 +167,18 @@ export default function App(cloud: CloudConfig) {
     toast('Starter data restored (₱25,095.00)');
   }
 
+  async function handleClearAll() {
+    if (!armedClear) {
+      setArmedClear(true);
+      return;
+    }
+    setArmedClear(false);
+    setSelectedSourceId(null);
+    setSelectedBucketId(null);
+    await clearAllPersonalData();
+    toast('All transactions, categories & quick actions cleared — press Sync to update cloud');
+  }
+
   const updateManualDraft = useCallback((patch: Partial<ManualDraft>) => {
     setManualDraft((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -197,7 +216,7 @@ export default function App(cloud: CloudConfig) {
       )}
       <button
         type="button"
-        className="icon-btn"
+        className="icon-btn theme-btn"
         onClick={toggleTheme}
         aria-label="Toggle theme"
         title="Toggle Day / Night"
@@ -233,17 +252,7 @@ export default function App(cloud: CloudConfig) {
 
   return (
     <div className="app-shell">
-      <div className="ambient-mesh" aria-hidden="true">
-        <div className="ambient-blob b1" />
-        <div className="ambient-blob b2" />
-        <div className="ambient-blob b3" />
-      </div>
-
       <div className="phone">
-        <div className="mesh-blob mesh-1" />
-        <div className="mesh-blob mesh-2" />
-        <div className="mesh-blob mesh-3" />
-
         {isDesktop ? (
           <>
             <DesktopTopBar
@@ -319,17 +328,30 @@ export default function App(cloud: CloudConfig) {
                 <span><kbd>T</kbd> Day / Night</span>
                 <span><kbd>Esc</kbd> Close modal</span>
               </div>
-              <button
-                type="button"
-                className="link-btn"
-                style={{
-                  color: armedReset ? 'var(--rose)' : 'var(--text-muted)',
-                  fontWeight: armedReset ? 600 : 500,
-                }}
-                onClick={() => void handleResetStarter()}
-              >
-                {armedReset ? 'Click again to reset starter data' : 'Reset starter data (₱25,095.00)'}
-              </button>
+              <div className="row" style={{ gap: 14 }}>
+                <button
+                  type="button"
+                  className="link-btn"
+                  style={{
+                    color: armedClear ? 'var(--rose)' : 'var(--text-muted)',
+                    fontWeight: armedClear ? 600 : 500,
+                  }}
+                  onClick={() => void handleClearAll()}
+                >
+                  {armedClear ? 'Click again to clear all data' : 'Start fresh (clear all)'}
+                </button>
+                <button
+                  type="button"
+                  className="link-btn"
+                  style={{
+                    color: armedReset ? 'var(--rose)' : 'var(--text-muted)',
+                    fontWeight: armedReset ? 600 : 500,
+                  }}
+                  onClick={() => void handleResetStarter()}
+                >
+                  {armedReset ? 'Click again to reset starter data' : 'Reset starter data (₱25,095.00)'}
+                </button>
+              </div>
             </footer>
           </>
         ) : (

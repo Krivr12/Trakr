@@ -59,11 +59,11 @@ export function isTransferLabel(label: string): boolean {
 }
 
 export function sourceTintClass(accent: string): string {
-  if (accent.includes('amber')) return 'tint-amber';
-  if (accent.includes('teal')) return 'tint-teal';
-  if (accent.includes('sky')) return 'tint-sky';
-  if (accent.includes('indigo')) return 'tint-indigo';
-  return '';
+  if (accent.includes('amber')) return 'tint-cash';
+  if (accent.includes('teal')) return 'tint-maya';
+  if (accent.includes('orange')) return 'tint-maribank';
+  if (accent.includes('sky') || accent.includes('indigo')) return 'tint-gcash';
+  return 'tint-gcash';
 }
 
 export function totalBalance(sources: Source[]): number {

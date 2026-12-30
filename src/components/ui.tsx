@@ -24,7 +24,7 @@ export function Toast({ message, isError = false }: { message: string; isError?:
       <Icon
         name={isError ? 'close' : 'check'}
         size={13}
-        style={{ color: isError ? '#fb7185' : '#34d399' }}
+        style={{ color: isError ? 'var(--toast-err)' : 'var(--toast-ok)' }}
       />
       <span>{message}</span>
     </div>

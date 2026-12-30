@@ -5,7 +5,7 @@ import type { Allocation, Bucket, Source } from '../types/trakr';
 import Icon from './Icon';
 import { BottomSheet, Segmented, StackedBar } from './ui';
 
-const COLORS = ['#0d9488', '#0284c7', '#4f46e5', '#d97706', '#e11d48', '#059669'];
+const COLORS = ['#22c55e', '#2563eb', '#4f46e5', '#f97316', '#dc2626'];
 
 interface Props {
   bucket: Bucket;

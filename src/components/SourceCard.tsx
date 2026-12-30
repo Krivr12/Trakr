@@ -1,6 +1,7 @@
 import { formatPHP, relativeTime } from '../lib/finance';
 import type { Source } from '../types/trakr';
 import Icon from './Icon';
+import SourceIcon from './SourceIcon';
 
 interface Props {
   source: Source;
@@ -18,8 +19,8 @@ export default function SourceCard({ source, bucketCount, highlighted, onClick }
       onClick={onClick}
     >
       <div className="source-main">
-        <div className="icon-badge" style={{ background: source.accentSoft, color: source.accent }}>
-          <Icon name={source.icon} />
+        <div className="icon-badge" style={{ background: source.accentSoft, color: source.accent, overflow: 'hidden' }}>
+          <SourceIcon source={source} />
         </div>
         <div style={{ minWidth: 0 }}>
           <div className="source-title nowrap">{source.name}</div>

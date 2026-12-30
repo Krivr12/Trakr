@@ -74,7 +74,7 @@ export default function DesktopTopBar({
       <div className="topbar-right">
         <button
           type="button"
-          className="top-pill-btn top-icon-btn"
+          className="top-pill-btn top-icon-btn theme-btn"
           onClick={onToggleTheme}
           title="Toggle Day / Night (T)"
           aria-label="Toggle theme"

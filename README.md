@@ -1,6 +1,6 @@
 # Trakr
 
-**Trakr** is a clean, mobile-first personal financial tracker for fast daily money logging, multi-source balances and percentage-based savings buckets, with an airy glassmorphism UI (Philippine Peso).
+**Trakr** is a clean, mobile-first personal financial tracker for fast daily money logging, multi-source balances and percentage-based savings buckets, with a crisp solid flat-color UI (Philippine Peso).
 
 It is **local-first**: everything is stored on your device and works offline with zero configuration. Optionally, connect your own **Supabase** project and press **Sync** to back up and share data across devices.
 
@@ -11,7 +11,7 @@ It is **local-first**: everything is stored on your device and works offline wit
   - **Tablet (`768–1023px`)**: Centered `760px` rounded glass canvas with centered modal dialogs.
   - **Desktop (`>= 1024px`)**: Floating top glass pill bar (`Overview`, `Savings`, `Ledger`, `Insights`), 2×2 Sources Bento + Sticky Right Action Rail, Savings Master-Detail Split View, sticky-header Ledger + CSV export, monthly Insights charts, centered glass dialogs, and keyboard shortcuts (`1`–`4`, `K`/`Cmd+K`, `T`, `Esc`).
 - **Dynamic Savings Categories**: Virtual percentage categories backed live by `Maya`, `+ Add Category`, 100%-validated split sliders, and `%` or fixed `₱` sub-allocations inside every category.
-- **Day & Night Glassmorphism**: Instant Day/Night theme switch with persistent preference.
+- **Day & Night Solid Theme**: Instant Light/Dark theme switch with persistent preference and crisp solid pastel source cards.
 
 ## How it works
 

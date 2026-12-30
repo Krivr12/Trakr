@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ManualDraft } from '../components/ActionModals';
 import Icon from '../components/Icon';
+import SourceIcon from '../components/SourceIcon';
 import type { RouteView } from '../hooks/useRoute';
 import { formatPHP, formatPHPCompact, relativeTime, sourceTintClass, todayNet, totalBalance } from '../lib/finance';
 import { logTransaction, removeQuickAction } from '../lib/repo';
@@ -194,9 +195,9 @@ export default function DesktopOverviewScreen({
                     <div className="row" style={{ gap: 10, minWidth: 0 }}>
                       <span
                         className="icon-badge"
-                        style={{ width: 36, height: 36, borderRadius: 12, background: src.accentSoft, color: src.accent }}
+                        style={{ width: 36, height: 36, borderRadius: 12, background: src.accentSoft, color: src.accent, overflow: 'hidden' }}
                       >
-                        <Icon name={src.icon} size={17} />
+                        <SourceIcon source={src} size={17} />
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div className="source-title nowrap" style={{ fontSize: 14 }}>{src.name}</div>

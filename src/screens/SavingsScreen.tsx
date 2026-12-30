@@ -7,12 +7,12 @@ import { addBucket, saveSplits, setSourceTargetBalance } from '../lib/repo';
 import type { Bucket, Source, TrakrData } from '../types/trakr';
 
 const ACCENTS = [
-  { color: '#0d9488', soft: 'var(--teal-soft)', label: 'Teal' },
-  { color: '#0284c7', soft: 'var(--sky-soft)', label: 'Sky' },
+  { color: '#22c55e', soft: 'var(--teal-soft)', label: 'Green' },
+  { color: '#2563eb', soft: 'var(--sky-soft)', label: 'Blue' },
   { color: '#4f46e5', soft: 'var(--indigo-soft)', label: 'Indigo' },
-  { color: '#d97706', soft: 'var(--amber-soft)', label: 'Amber' },
-  { color: '#e11d48', soft: 'var(--rose-soft)', label: 'Rose' },
-  { color: '#059669', soft: 'var(--emerald-soft)', label: 'Emerald' },
+  { color: '#f97316', soft: 'var(--orange-soft)', label: 'Orange' },
+  { color: '#dc2626', soft: 'var(--rose-soft)', label: 'Red' },
+  { color: '#eab308', soft: 'var(--amber-soft)', label: 'Amber' },
 ] as const;
 
 interface Props {

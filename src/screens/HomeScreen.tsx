@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import BalanceCarousel from '../components/BalanceCarousel';
 import Icon from '../components/Icon';
 import SourceCard from '../components/SourceCard';
+import SourceIcon from '../components/SourceIcon';
 import TransactionCard from '../components/TransactionCard';
 import { removeTransaction } from '../lib/repo';
 import type { Source, TrakrData } from '../types/trakr';
@@ -84,9 +85,10 @@ export default function HomeScreen({
                     borderRadius: 7,
                     background: selectedSource.accentSoft,
                     color: selectedSource.accent,
+                    overflow: 'hidden',
                   }}
                 >
-                  <Icon name={selectedSource.icon} size={12} />
+                  <SourceIcon source={selectedSource} size={12} />
                 </span>
                 <span>{selectedSource.name} Transactions</span>
               </span>

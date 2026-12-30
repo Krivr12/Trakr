@@ -11,8 +11,8 @@ INSERT INTO public.sources (
 VALUES
   ('cash',     'Cash',     'On Hand',        'wallet', 'var(--amber)',  'var(--amber-soft)',  1845.00,  FALSE, TRUE,  1),
   ('maya',     'Maya',     'Savings Hub',    'vault',  'var(--teal)',   'var(--teal-soft)',   10000.00, TRUE,  TRUE,  2),
-  ('maribank', 'MariBank', 'Main / Payroll', 'bank',   'var(--sky)',    'var(--sky-soft)',    12450.00, FALSE, TRUE,  3),
-  ('gcash',    'GCash',    'Backup',         'phone',  'var(--indigo)', 'var(--indigo-soft)', 800.00,   FALSE, FALSE, 4)
+  ('maribank', 'MariBank', 'Main / Payroll', 'bank',   'var(--orange)', 'var(--orange-soft)', 12450.00, FALSE, TRUE,  3),
+  ('gcash',    'GCash',    'Backup',         'phone',  'var(--sky)',    'var(--sky-soft)',    800.00,   FALSE, FALSE, 4)
 ON CONFLICT (id) DO NOTHING;
 
 -- 2. Quick Actions (6 starter one-tap buttons)
@@ -69,17 +69,17 @@ INSERT INTO public.savings_buckets (
   id, backing_source_id, name, percent, color_hex, soft_token, subtext, has_drilldown, sort_order
 )
 VALUES
-  ('emergency', 'maya', 'Emergency Funds', 40.00, '#0d9488', 'var(--teal-soft)',   'Unallocated · Ready', FALSE, 1),
-  ('travel',    'maya', 'Travel Funds',    40.00, '#0284c7', 'var(--sky-soft)',    'Drill-down enabled',  TRUE,  2),
+  ('emergency', 'maya', 'Emergency Funds', 40.00, '#22c55e', 'var(--teal-soft)',   'Unallocated · Ready', FALSE, 1),
+  ('travel',    'maya', 'Travel Funds',    40.00, '#2563eb', 'var(--sky-soft)',    'Drill-down enabled',  TRUE,  2),
   ('savings',   'maya', 'Savings',         10.00, '#4f46e5', 'var(--indigo-soft)', 'Long-term reserve',   FALSE, 3),
-  ('wants',     'maya', 'Wants',           10.00, '#d97706', 'var(--amber-soft)',  'Guilt-free spend',    FALSE, 4)
+  ('wants',     'maya', 'Wants',           10.00, '#f97316', 'var(--orange-soft)', 'Guilt-free spend',    FALSE, 4)
 ON CONFLICT (id) DO NOTHING;
 
 -- 5. Travel Funds Sub-Allocations (20% Vietnam, 80% Japan)
 INSERT INTO public.bucket_allocations (id, bucket_id, name, mode, value, color_hex, sort_order)
 VALUES
-  ('t1', 'travel', 'Vietnam', 'percent', 20.00, '#0d9488', 1),
-  ('t2', 'travel', 'Japan',   'percent', 80.00, '#0284c7', 2)
+  ('t1', 'travel', 'Vietnam', 'percent', 20.00, '#22c55e', 1),
+  ('t2', 'travel', 'Japan',   'percent', 80.00, '#2563eb', 2)
 ON CONFLICT (id) DO NOTHING;
 
 -- 6. App Settings
