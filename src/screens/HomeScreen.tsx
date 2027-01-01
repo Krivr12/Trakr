@@ -44,11 +44,9 @@ export default function HomeScreen({
     }
   }
 
-  const sourceNameById = new Map(data.sources.map((s) => [s.id, s.name]));
-  const recentTxs = data.transactions.slice(0, 60);
-  const selectedHasTxs = selectedSource
-    ? recentTxs.some((t) => t.sourceId === selectedSource.id)
-    : false;
+  const filteredTxs = selectedSource
+    ? data.transactions.filter((t) => t.sourceId === selectedSource.id).slice(0, 60)
+    : [];
 
   return (
     <div className="screen">
@@ -100,56 +98,37 @@ export default function HomeScreen({
           )}
         </h2>
 
-        <div className="collapse-list">
-          {/* Source summary cards: expanded on Total Balance, smoothly collapsed when viewing a source */}
-          {data.sources.map((s) => {
-            const open = !selectedSource;
-            return (
-              <div key={`src-${s.id}`} className={`collapse-item${open ? ' open' : ''}`} aria-hidden={!open}>
-                <div className="collapse-inner">
-                  <div className="collapse-pad">
-                    <SourceCard
-                      source={s}
-                      bucketCount={s.isHub ? data.buckets.filter((b) => b.backingSourceId === s.id).length : undefined}
-                      onClick={() => onSelectSource(s.id)}
-                    />
-                  </div>
-                </div>
+        {/* GPU-only opacity + translateY transition on slide switch (zero layout thrash) */}
+        <div key={selectedSource?.id ?? 'all'} className="list home-list-enter">
+          {!selectedSource ? (
+            data.sources.length === 0 ? (
+              <div className="glass-card muted small" style={{ textAlign: 'center', padding: '20px 14px' }}>
+                No sources yet.
               </div>
-            );
-          })}
-
-          {/* Individual per-transaction glass cards: smoothly expand/collapse as carousel slides change */}
-          {recentTxs.map((t) => {
-            const open = Boolean(selectedSource && t.sourceId === selectedSource.id);
-            return (
-              <div key={`tx-${t.id}`} className={`collapse-item${open ? ' open' : ''}`} aria-hidden={!open}>
-                <div className="collapse-inner">
-                  <div className="collapse-pad">
-                    <TransactionCard
-                      tx={t}
-                      sourceName={sourceNameById.get(t.sourceId) ?? 'Unknown'}
-                      onDelete={(id) => void removeTransaction(id)}
-                    />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Empty state card when a selected source has zero transactions */}
-          <div
-            className={`collapse-item${selectedSource && !selectedHasTxs ? ' open' : ''}`}
-            aria-hidden={!(selectedSource && !selectedHasTxs)}
-          >
-            <div className="collapse-inner">
-              <div className="collapse-pad">
-                <div className="glass-card muted small" style={{ textAlign: 'center', padding: '20px 14px' }}>
-                  No transactions for {selectedSource?.name ?? 'this source'} yet.
-                </div>
-              </div>
+            ) : (
+              data.sources.map((s) => (
+                <SourceCard
+                  key={s.id}
+                  source={s}
+                  bucketCount={s.isHub ? data.buckets.filter((b) => b.backingSourceId === s.id).length : undefined}
+                  onClick={() => onSelectSource(s.id)}
+                />
+              ))
+            )
+          ) : filteredTxs.length === 0 ? (
+            <div className="glass-card muted small" style={{ textAlign: 'center', padding: '20px 14px' }}>
+              No transactions for {selectedSource.name} yet.
             </div>
-          </div>
+          ) : (
+            filteredTxs.map((t) => (
+              <TransactionCard
+                key={t.id}
+                tx={t}
+                sourceName={selectedSource.name}
+                onDelete={(id) => void removeTransaction(id)}
+              />
+            ))
+          )}
         </div>
       </section>
     </div>

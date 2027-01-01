@@ -1,10 +1,24 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import BucketInspector from '../components/BucketInspector';
 import Icon from '../components/Icon';
 import { BottomSheet, StackedBar } from '../components/ui';
 import { bucketAmount, formatPHP, formatPHPCompact } from '../lib/finance';
 import { addBucket, saveSplits, setSourceTargetBalance } from '../lib/repo';
-import type { Bucket, Source, TrakrData } from '../types/trakr';
+import type { Bucket, TrakrData } from '../types/trakr';
+
+/** Formats a raw numeric string with live thousands commas (max 1 dot, 2 decimals). */
+function formatMoneyInput(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  const intRaw = (dotIdx === -1 ? cleaned : cleaned.slice(0, dotIdx)).replace(/^0+(?=\d)/, '');
+  const decRaw = dotIdx === -1 ? null : cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2);
+  const intFormatted = intRaw ? intRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : decRaw !== null ? '0' : '';
+  return decRaw !== null ? `${intFormatted}.${decRaw}` : intFormatted;
+}
+
+function parseMoneyInput(formatted: string): number {
+  return parseFloat(formatted.replace(/,/g, ''));
+}
 
 const ACCENTS = [
   { color: '#22c55e', soft: 'var(--teal-soft)', label: 'Green' },
@@ -36,9 +50,38 @@ export default function SavingsScreen({
 }: Props) {
   const [editing, setEditing] = useState(false);
   const [addingCategory, setAddingCategory] = useState(false);
-  const [testingHub, setTestingHub] = useState(false);
+  const [editingBalance, setEditingBalance] = useState(false);
+  const [balanceDraft, setBalanceDraft] = useState('');
+  const balanceInputRef = useRef<HTMLInputElement>(null);
 
   const hub = data.sources.find((s) => s.isHub);
+
+  function startEditBalance() {
+    if (!hub) return;
+    const isWhole = Math.abs(hub.balance - Math.round(hub.balance)) < 0.005;
+    setBalanceDraft(
+      formatMoneyInput(isWhole ? String(Math.round(hub.balance)) : hub.balance.toFixed(2)),
+    );
+    setEditingBalance(true);
+    window.requestAnimationFrame(() => {
+      balanceInputRef.current?.focus();
+      balanceInputRef.current?.select();
+    });
+  }
+
+  function cancelEditBalance() {
+    setEditingBalance(false);
+  }
+
+  async function commitEditBalance() {
+    if (!hub) return;
+    const parsed = parseMoneyInput(balanceDraft);
+    setEditingBalance(false);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    if (Math.abs(parsed - hub.balance) < 0.005) return;
+    await setSourceTargetBalance(hub.id, hub.balance, parsed);
+    toast(`${hub.name} set to ${formatPHP(parsed)}`);
+  }
   const buckets = hub ? data.buckets.filter((b) => b.backingSourceId === hub.id) : [];
   const totalPct = Math.round(buckets.reduce((s, b) => s + b.percent, 0) * 100) / 100;
   const balanced = Math.abs(totalPct - 100) < 0.005;
@@ -86,20 +129,86 @@ export default function SavingsScreen({
           }}
         />
       )}
-
-      {testingHub && (
-        <HubBalanceSheet
-          hub={hub}
-          onClose={() => setTestingHub(false)}
-          onApply={async (target) => {
-            await setSourceTargetBalance(hub.id, hub.balance, target);
-            setTestingHub(false);
-            toast(`${hub.name} set to ${formatPHPCompact(target)}`);
-          }}
-        />
-      )}
     </>
   ) : null;
+
+  const renderInlineBalance = (fontSize: number) =>
+    editingBalance ? (
+      <form
+        className="row between"
+        style={{ gap: 8, margin: '6px 0 12px', width: '100%' }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void commitEditBalance();
+        }}
+      >
+        <div className="row" style={{ gap: 4, flex: 1, minWidth: 0 }}>
+          <span className="num" style={{ fontSize, fontWeight: 700, lineHeight: 1.15 }}>₱</span>
+          <input
+            ref={balanceInputRef}
+            type="text"
+            inputMode="decimal"
+            enterKeyHint="done"
+            aria-label={`${hub?.name ?? 'Savings'} balance`}
+            className="field num"
+            style={{
+              height: fontSize + 14,
+              fontSize,
+              fontWeight: 700,
+              padding: '0 10px',
+              letterSpacing: '-0.025em',
+            }}
+            placeholder="0.00"
+            value={balanceDraft}
+            onChange={(e) => setBalanceDraft(formatMoneyInput(e.target.value))}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') cancelEditBalance();
+            }}
+          />
+        </div>
+        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+          <button
+            type="submit"
+            className="icon-btn"
+            style={{ borderRadius: 999, background: 'var(--emerald-soft)', borderColor: 'var(--emerald)', color: 'var(--emerald)' }}
+            aria-label="Save balance"
+          >
+            <Icon name="check" size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ borderRadius: 999 }}
+            onClick={cancelEditBalance}
+            aria-label="Cancel edit"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      </form>
+    ) : (
+      <div className="row between" style={{ margin: '8px 0 12px' }}>
+        <button
+          type="button"
+          className="num nowrap"
+          style={{ fontSize, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.03em', textAlign: 'left' }}
+          onClick={startEditBalance}
+          title="Click to edit balance"
+        >
+          {formatPHP(hub?.balance ?? 0)}
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ borderRadius: 999 }}
+          onClick={startEditBalance}
+          aria-label={`Edit ${hub?.name ?? 'Maya'} balance`}
+          title={`Edit ${hub?.name ?? 'Maya'} balance`}
+        >
+          <Icon name="edit" size={13} />
+        </button>
+      </div>
+    );
 
   if (isDesktop) {
     return (
@@ -116,8 +225,8 @@ export default function SavingsScreen({
               <button type="button" className="secondary-btn" onClick={() => setAddingCategory(true)}>
                 <Icon name="plus" size={14} /> Add Category
               </button>
-              <button type="button" className="secondary-btn" onClick={() => setTestingHub(true)}>
-                <Icon name="edit" size={14} /> Adjust {hub.name} Balance
+              <button type="button" className="secondary-btn" onClick={startEditBalance}>
+                <Icon name="edit" size={14} /> Edit {hub.name} Balance
               </button>
               <button type="button" className="secondary-btn" onClick={() => setEditing(true)}>
                 <Icon name="sliders" size={14} /> Edit Split
@@ -141,9 +250,7 @@ export default function SavingsScreen({
                     Virtual Hub · {buckets.length}
                   </span>
                 </div>
-                <div className="num nowrap" style={{ fontSize: 34, fontWeight: 700, letterSpacing: '-0.03em', margin: '4px 0 12px' }}>
-                  {formatPHP(hub.balance)}
-                </div>
+                {renderInlineBalance(32)}
                 <div style={{ marginBottom: 9 }}>
                   <StackedBar height={10} segments={buckets.map((b) => ({ id: b.id, pct: b.percent, color: b.color }))} />
                 </div>
@@ -151,8 +258,8 @@ export default function SavingsScreen({
                   <span className="num" style={{ fontWeight: 600, color: balanced ? 'var(--emerald)' : 'var(--amber)' }}>
                     {totalPct}% allocated
                   </span>
-                  <button type="button" className="link-btn" onClick={() => setTestingHub(true)}>
-                    Test ₱1,000 cascade →
+                  <button type="button" className="link-btn" onClick={startEditBalance}>
+                    Edit balance
                   </button>
                 </div>
               </div>
@@ -166,7 +273,10 @@ export default function SavingsScreen({
                       key={b.id}
                       type="button"
                       className={`glass-card bucket-item${isSelected ? ' selected' : ''}`}
-                      style={{ ['--bucket-color' as string]: b.color }}
+                      style={{
+                        ['--bucket-color' as string]: b.color,
+                        ['--bucket-soft' as string]: b.soft,
+                      }}
                       onClick={() => onSelectBucket(b.id)}
                     >
                       <div className="row between" style={{ gap: 8, marginBottom: 7 }}>
@@ -273,21 +383,7 @@ export default function SavingsScreen({
               </span>
             </div>
 
-            <div className="row between" style={{ margin: '10px 0 14px' }}>
-              <div className="num nowrap" style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.2 }}>
-                {formatPHP(hub.balance)}
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ borderRadius: 999 }}
-                onClick={() => setTestingHub(true)}
-                aria-label={`Adjust ${hub.name} balance`}
-                title={`Set or test ${hub.name} balance`}
-              >
-                <Icon name="edit" size={13} />
-              </button>
-            </div>
+            {renderInlineBalance(28)}
 
             <StackedBar segments={buckets.map((b) => ({ id: b.id, pct: b.percent, color: b.color }))} />
 
@@ -295,14 +391,9 @@ export default function SavingsScreen({
               <span className="num" style={{ fontWeight: 600, color: balanced ? 'var(--emerald)' : 'var(--amber)' }}>
                 {totalPct}% allocated
               </span>
-              <div className="row" style={{ gap: 12 }}>
-                <button type="button" className="link-btn" onClick={() => setTestingHub(true)}>
-                  Adjust {hub.name}
-                </button>
-                <button type="button" className="link-btn" onClick={() => setEditing(true)}>
-                  <Icon name="sliders" size={13} /> Edit split
-                </button>
-              </div>
+              <button type="button" className="link-btn" onClick={() => setEditing(true)}>
+                <Icon name="sliders" size={13} /> Edit split
+              </button>
             </div>
           </section>
 
@@ -488,70 +579,6 @@ function AddCategorySheet({
         >
           {needsRebalance ? 'Add & Rebalance Split' : 'Add Category'}
         </button>
-      </div>
-    </BottomSheet>
-  );
-}
-
-function HubBalanceSheet({
-  hub,
-  onClose,
-  onApply,
-}: {
-  hub: Source;
-  onClose: () => void;
-  onApply: (target: number) => Promise<void>;
-}) {
-  const [custom, setCustom] = useState(String(hub.balance));
-  const parsed = parseFloat(custom);
-  const valid = Number.isFinite(parsed) && parsed >= 0;
-
-  return (
-    <BottomSheet title={`Adjust ${hub.name} Balance`} onClose={onClose}>
-      <div className="form">
-        <p className="muted small" style={{ margin: 0 }}>
-          Set or test {hub.name}&apos;s balance to see all categories and sub-allocations cascade live:
-        </p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-          {[1000, 10000, 25000].map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              className="pill num"
-              style={{
-                padding: '10px 8px',
-                borderRadius: 12,
-                fontWeight: 700,
-                background: preset === 1000 ? 'var(--sky-soft)' : 'var(--pill-bg)',
-                color: preset === 1000 ? 'var(--sky)' : 'var(--text-primary)',
-              }}
-              onClick={() => void onApply(preset)}
-            >
-              {formatPHPCompact(preset)}
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          <input
-            className="field num"
-            type="number"
-            step="0.01"
-            min="0"
-            inputMode="decimal"
-            placeholder="Custom ₱ amount"
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-          />
-          <button
-            type="button"
-            className="cta"
-            style={{ width: 'auto', padding: '0 20px', flexShrink: 0 }}
-            disabled={!valid}
-            onClick={() => void onApply(parsed)}
-          >
-            Set
-          </button>
-        </div>
       </div>
     </BottomSheet>
   );

@@ -184,11 +184,11 @@ export default function DesktopOverviewScreen({
               const tx = src.latestTx;
               const isPos = tx ? tx.amount >= 0 : true;
               const isHighlighted = activeFilterSource?.id === src.id;
+              const isDimmed = Boolean(activeFilterSource && !isHighlighted);
               return (
                 <article
                   key={src.id}
-                  className={`glass-card source-bento-card ${sourceTintClass(src.accent, src.name)}${isHighlighted ? ' highlighted' : ''}`}
-                  style={{ ['--hl' as string]: src.accent }}
+                  className={`glass-card source-bento-card ${sourceTintClass(src.accent, src.name)}${isDimmed ? ' dimmed' : ''}`}
                   onClick={() => onSelectSource(isHighlighted ? null : src.id)}
                 >
                   <div className="row between">

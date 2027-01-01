@@ -1,5 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { bucketAmount, formatPHP, formatPHPCompact, getCarouselSources, sourceTintClass, todayNet, totalBalance } from '../lib/finance';
+import {
+  bucketAmount,
+  formatPHP,
+  formatPHPCompact,
+  getCarouselSources,
+  sourceTintClass,
+  todayNet,
+  totalBalance,
+} from '../lib/finance';
 import type { Bucket, Source, Tx } from '../types/trakr';
 import SourceIcon from './SourceIcon';
 
@@ -12,11 +20,27 @@ interface Props {
   onOpenSavings: () => void;
 }
 
-/** Slide 0 = Total, then one slide per source shown in the carousel (Cash, Maya, MariBank). */
-export default function BalanceCarousel({ sources, buckets, transactions, active, onActiveChange, onOpenSavings }: Props) {
+/** Slide 0 = Total, then Cash -> MariBank -> GCash -> Maya. */
+export default function BalanceCarousel({
+  sources,
+  buckets,
+  transactions,
+  active,
+  onActiveChange,
+  onOpenSavings,
+}: Props) {
   const track = useRef<HTMLDivElement>(null);
   const didMount = useRef(false);
-  const drag = useRef<{ down: boolean; startX: number; scrollLeft: number }>({ down: false, startX: 0, scrollLeft: 0 });
+  // Prevents programmatic scrollTo (dot click / source card tap) from feeding back into onScroll
+  const programmatic = useRef(false);
+  const settleTimer = useRef<number | undefined>(undefined);
+  const progTimer = useRef<number | undefined>(undefined);
+  const drag = useRef<{ down: boolean; startX: number; scrollLeft: number }>({
+    down: false,
+    startX: 0,
+    scrollLeft: 0,
+  });
+
   const slides = getCarouselSources(sources);
   const count = slides.length + 1;
   const total = totalBalance(sources);
@@ -25,24 +49,6 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
   const travel = buckets.find((b) => b.name.toLowerCase().includes('travel')) ?? buckets[1];
   const travelAmt = hub && travel ? bucketAmount(travel, hub.balance) : 0;
 
-  useEffect(() => {
-    const el = track.current;
-    if (!el || drag.current.down) return;
-    const initial = !didMount.current;
-    didMount.current = true;
-    const syncPos = () => {
-      const child = el.children[active] as HTMLElement | undefined;
-      if (child && Math.abs(el.scrollLeft - (child.offsetLeft - 16)) > 4) {
-        el.scrollTo({ left: child.offsetLeft - 16, behavior: initial ? 'auto' : 'smooth' });
-      }
-    };
-    if (initial) {
-      const id = window.requestAnimationFrame(syncPos);
-      return () => window.cancelAnimationFrame(id);
-    }
-    syncPos();
-  }, [active]);
-
   function nearestIndex(el: HTMLDivElement): number {
     const first = el.children[0] as HTMLElement | undefined;
     if (!first) return 0;
@@ -50,17 +56,58 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
     return Math.min(count - 1, Math.max(0, Math.round(el.scrollLeft / step)));
   }
 
-  function onScroll() {
+  // Sync scroll position ONLY when `active` changed externally (dot click, source tap, resize)
+  useEffect(() => {
     const el = track.current;
     if (!el || drag.current.down) return;
-    const i = nearestIndex(el);
-    if (i !== active) onActiveChange(i);
+    const initial = !didMount.current;
+    didMount.current = true;
+
+    const syncPos = () => {
+      const child = el.children[active] as HTMLElement | undefined;
+      if (!child) return;
+      const targetLeft = child.offsetLeft - 16;
+      if (Math.abs(el.scrollLeft - targetLeft) <= 4) return;
+
+      programmatic.current = true;
+      window.clearTimeout(progTimer.current);
+      el.scrollTo({ left: targetLeft, behavior: initial ? 'auto' : 'smooth' });
+      progTimer.current = window.setTimeout(() => {
+        programmatic.current = false;
+      }, initial ? 50 : 420);
+    };
+
+    if (initial) {
+      const id = window.requestAnimationFrame(syncPos);
+      return () => window.cancelAnimationFrame(id);
+    }
+    syncPos();
+  }, [active]);
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(settleTimer.current);
+      window.clearTimeout(progTimer.current);
+    };
+  }, []);
+
+  // Wait for native scroll/momentum to settle before updating React state (prevents mid-swipe glitches)
+  function onScroll() {
+    const el = track.current;
+    if (!el || drag.current.down || programmatic.current) return;
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => {
+      if (drag.current.down || programmatic.current) return;
+      const i = nearestIndex(el);
+      if (i !== active) onActiveChange(i);
+    }, 110);
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.pointerType === 'touch' || (e.target as HTMLElement).closest('button')) return;
     const el = track.current;
     if (!el) return;
+    programmatic.current = false;
     drag.current = { down: true, startX: e.clientX, scrollLeft: el.scrollLeft };
     el.classList.add('dragging');
     el.setPointerCapture(e.pointerId);
@@ -80,7 +127,14 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
     if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
     const i = nearestIndex(el);
     const child = el.children[i] as HTMLElement | undefined;
-    if (child) el.scrollTo({ left: child.offsetLeft - 16, behavior: 'smooth' });
+    if (child) {
+      programmatic.current = true;
+      window.clearTimeout(progTimer.current);
+      el.scrollTo({ left: child.offsetLeft - 16, behavior: 'smooth' });
+      progTimer.current = window.setTimeout(() => {
+        programmatic.current = false;
+      }, 360);
+    }
     if (i !== active) onActiveChange(i);
   }
 
@@ -126,17 +180,21 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
             const share = total > 0 ? Math.round((s.balance / total) * 100) : 0;
             const hubBuckets = s.isHub ? buckets.filter((b) => b.backingSourceId === s.id).length : 0;
             return (
-              <div
-                key={s.id}
-                className={`glass-hero slide ${sourceTintClass(s.accent, s.name)}`}
-              >
+              <div key={s.id} className={`glass-hero slide ${sourceTintClass(s.accent, s.name)}`}>
                 <div className="row between">
                   <div className="label nowrap">
                     {s.name} · {s.role}
                   </div>
                   <span
                     className="icon-badge"
-                    style={{ width: 26, height: 26, borderRadius: 9, background: s.accentSoft, color: s.accent, overflow: 'hidden' }}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 9,
+                      background: s.accentSoft,
+                      color: s.accent,
+                      overflow: 'hidden',
+                    }}
                   >
                     <SourceIcon source={s} size={14} />
                   </span>
@@ -154,6 +212,7 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
                         </span>
                       )}
                       <button
+                        type="button"
                         className="badge nowrap"
                         style={{ background: 'var(--cta-bg)', color: 'var(--cta-text)' }}
                         onClick={onOpenSavings}
@@ -184,6 +243,7 @@ export default function BalanceCarousel({ sources, buckets, transactions, active
         {Array.from({ length: count }, (_, i) => (
           <button
             key={i}
+            type="button"
             className={`dot${i === active ? ' active' : ''}`}
             onClick={() => onActiveChange(i)}
             aria-label={i === 0 ? 'Show Total Balance card' : `Show ${slides[i - 1]?.name ?? 'source'} card`}

@@ -434,7 +434,7 @@ export default function App(cloud: CloudConfig) {
         )}
 
         {setupSql && (
-          <BottomSheet title="Set up your cloud database" onClose={() => setSetupSql(null)}>
+          <BottomSheet title="Set up your cloud database" mode="modal" onClose={() => setSetupSql(null)}>
             <div className="form">
               <p className="muted small" style={{ margin: 0 }}>
                 Your Supabase project has no Trakr tables yet. Copy this SQL, run it in the Supabase SQL editor, then press Sync again.
