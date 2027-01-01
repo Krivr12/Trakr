@@ -31,9 +31,10 @@ export default function BalanceCarousel({
 }: Props) {
   const track = useRef<HTMLDivElement>(null);
   const didMount = useRef(false);
-  // Prevents programmatic scrollTo (dot click / source card tap) from feeding back into onScroll
-  const programmatic = useRef(false);
-  const settleTimer = useRef<number | undefined>(undefined);
+  // Tracks slides emitted by the user's own swipe so useEffect never calls scrollTo() during a swipe
+  const fromSwipe = useRef<number | null>(null);
+  // Tracks programmatic scrollTo (dot click / source card tap) so mid-flight scroll events don't override it
+  const programmaticTarget = useRef<number | null>(null);
   const progTimer = useRef<number | undefined>(undefined);
   const drag = useRef<{ down: boolean; startX: number; scrollLeft: number }>({
     down: false,
@@ -56,8 +57,12 @@ export default function BalanceCarousel({
     return Math.min(count - 1, Math.max(0, Math.round(el.scrollLeft / step)));
   }
 
-  // Sync scroll position ONLY when `active` changed externally (dot click, source tap, resize)
+  // Only scroll programmatically when `active` changed externally (dot click, source tap, resize)
   useEffect(() => {
+    if (fromSwipe.current === active) {
+      fromSwipe.current = null;
+      return;
+    }
     const el = track.current;
     if (!el || drag.current.down) return;
     const initial = !didMount.current;
@@ -69,12 +74,12 @@ export default function BalanceCarousel({
       const targetLeft = child.offsetLeft - 16;
       if (Math.abs(el.scrollLeft - targetLeft) <= 4) return;
 
-      programmatic.current = true;
+      programmaticTarget.current = targetLeft;
       window.clearTimeout(progTimer.current);
       el.scrollTo({ left: targetLeft, behavior: initial ? 'auto' : 'smooth' });
       progTimer.current = window.setTimeout(() => {
-        programmatic.current = false;
-      }, initial ? 50 : 420);
+        programmaticTarget.current = null;
+      }, initial ? 50 : 380);
     };
 
     if (initial) {
@@ -84,30 +89,31 @@ export default function BalanceCarousel({
     syncPos();
   }, [active]);
 
-  useEffect(() => {
-    return () => {
-      window.clearTimeout(settleTimer.current);
-      window.clearTimeout(progTimer.current);
-    };
-  }, []);
+  useEffect(() => () => window.clearTimeout(progTimer.current), []);
 
-  // Wait for native scroll/momentum to settle before updating React state (prevents mid-swipe glitches)
+  // Immediate 0ms update as soon as the swipe crosses the halfway point into the next card
   function onScroll() {
     const el = track.current;
-    if (!el || drag.current.down || programmatic.current) return;
-    window.clearTimeout(settleTimer.current);
-    settleTimer.current = window.setTimeout(() => {
-      if (drag.current.down || programmatic.current) return;
-      const i = nearestIndex(el);
-      if (i !== active) onActiveChange(i);
-    }, 110);
+    if (!el || drag.current.down) return;
+    if (programmaticTarget.current !== null) {
+      if (Math.abs(el.scrollLeft - programmaticTarget.current) <= 3) {
+        programmaticTarget.current = null;
+        window.clearTimeout(progTimer.current);
+      }
+      return;
+    }
+    const i = nearestIndex(el);
+    if (i !== active) {
+      fromSwipe.current = i;
+      onActiveChange(i);
+    }
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.pointerType === 'touch' || (e.target as HTMLElement).closest('button')) return;
     const el = track.current;
     if (!el) return;
-    programmatic.current = false;
+    programmaticTarget.current = null;
     drag.current = { down: true, startX: e.clientX, scrollLeft: el.scrollLeft };
     el.classList.add('dragging');
     el.setPointerCapture(e.pointerId);
@@ -128,14 +134,18 @@ export default function BalanceCarousel({
     const i = nearestIndex(el);
     const child = el.children[i] as HTMLElement | undefined;
     if (child) {
-      programmatic.current = true;
+      const targetLeft = child.offsetLeft - 16;
+      programmaticTarget.current = targetLeft;
       window.clearTimeout(progTimer.current);
-      el.scrollTo({ left: child.offsetLeft - 16, behavior: 'smooth' });
+      el.scrollTo({ left: targetLeft, behavior: 'smooth' });
       progTimer.current = window.setTimeout(() => {
-        programmatic.current = false;
+        programmaticTarget.current = null;
       }, 360);
     }
-    if (i !== active) onActiveChange(i);
+    if (i !== active) {
+      fromSwipe.current = i;
+      onActiveChange(i);
+    }
   }
 
   return (
