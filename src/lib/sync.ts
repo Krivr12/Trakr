@@ -4,7 +4,7 @@ import { db, SYNC_TABLES, type CloudRow, type SyncRow, type SyncTableName } from
 
 export type SyncErrorCode =
   | 'NOT_CONFIGURED' // no Supabase URL / key provided
-  | 'AUTH' // could not sign in (anonymous sign-ins disabled?)
+  | 'AUTH' // not signed in or invalid credentials
   | 'SCHEMA_MISSING' // tables absent and could not be auto-created
   | 'NETWORK'
   | 'OTHER';
@@ -27,6 +27,11 @@ export interface CloudConfig {
   bootstrapEndpoint?: string;
 }
 
+export interface CloudUser {
+  id: string;
+  email: string | null;
+}
+
 export interface SyncResult {
   pushed: number;
   pulled: number;
@@ -34,10 +39,13 @@ export interface SyncResult {
 }
 
 const PAGE = 1000;
-// Postgres / PostgREST errors that mean "table or column does not exist yet"
 const MISSING_CODES = new Set(['42P01', '42703', 'PGRST205', 'PGRST204']);
 
 let cached: { key: string; client: SupabaseClient } | null = null;
+
+export function isCloudConfigured(cfg: CloudConfig): boolean {
+  return Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey);
+}
 
 function getClient(cfg: CloudConfig): SupabaseClient {
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
@@ -53,20 +61,54 @@ function getClient(cfg: CloudConfig): SupabaseClient {
   return cached.client;
 }
 
-async function ensureSession(client: SupabaseClient): Promise<string> {
+export async function getCloudUser(cfg: CloudConfig): Promise<CloudUser | null> {
+  if (!isCloudConfigured(cfg)) return null;
+  const client = getClient(cfg);
   const { data } = await client.auth.getSession();
-  if (data.session?.user?.id) return data.session.user.id;
-  const { data: signedIn, error } = await client.auth.signInAnonymously();
-  if (error || !signedIn.user?.id) {
-    throw new SyncError(
-      'AUTH',
-      `Could not sign in to Supabase: ${error?.message ?? 'No user session'}. Enable "Anonymous sign-ins" in Authentication settings.`,
-    );
-  }
-  return signedIn.user.id;
+  const user = data.session?.user;
+  if (!user?.id) return null;
+  return { id: user.id, email: user.email ?? null };
 }
 
-/** Returns true when every synced table (with sync columns) exists in the cloud. */
+export async function signInWithEmail(cfg: CloudConfig, email: string, password: string): Promise<CloudUser> {
+  const client = getClient(cfg);
+  const { data, error } = await client.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error || !data.user?.id) {
+    throw new SyncError('AUTH', error?.message ?? 'Sign in failed.');
+  }
+  return { id: data.user.id, email: data.user.email ?? null };
+}
+
+export async function signUpWithEmail(cfg: CloudConfig, email: string, password: string): Promise<{ user: CloudUser | null; needsConfirm: boolean }> {
+  const client = getClient(cfg);
+  const { data, error } = await client.auth.signUp({
+    email: email.trim(),
+    password,
+  });
+  if (error) throw new SyncError('AUTH', error.message);
+  if (data.session?.user?.id) {
+    return { user: { id: data.session.user.id, email: data.session.user.email ?? null }, needsConfirm: false };
+  }
+  return { user: null, needsConfirm: true };
+}
+
+export async function signOutCloud(cfg: CloudConfig): Promise<void> {
+  if (!isCloudConfigured(cfg)) return;
+  const client = getClient(cfg);
+  await client.auth.signOut();
+}
+
+async function requireSession(client: SupabaseClient): Promise<string> {
+  const { data } = await client.auth.getSession();
+  if (!data.session?.user?.id) {
+    throw new SyncError('AUTH', 'Sign in with your email to sync across devices.');
+  }
+  return data.session.user.id;
+}
+
 async function schemaReady(client: SupabaseClient): Promise<boolean> {
   for (const t of SYNC_TABLES) {
     const { error } = await client.from(t).select('id, user_id, updated_at, deleted_at').limit(1);
@@ -78,7 +120,6 @@ async function schemaReady(client: SupabaseClient): Promise<boolean> {
   return true;
 }
 
-/** Create the tables: server bootstrap endpoint if available, else ask the user to run SQL. */
 async function ensureSchema(client: SupabaseClient, cfg: CloudConfig): Promise<boolean> {
   if (await schemaReady(client)) return false;
 
@@ -86,7 +127,6 @@ async function ensureSchema(client: SupabaseClient, cfg: CloudConfig): Promise<b
     try {
       const res = await fetch(cfg.bootstrapEndpoint, { method: 'POST' });
       if (res.ok) {
-        // Give PostgREST a moment to reload its schema cache
         for (let i = 0; i < 5; i++) {
           await new Promise((r) => setTimeout(r, 800));
           if (await schemaReady(client)) return true;
@@ -104,13 +144,6 @@ async function ensureSchema(client: SupabaseClient, cfg: CloudConfig): Promise<b
   );
 }
 
-/**
- * Normalizes a batch of dirty local rows for PostgREST bulk upsert:
- * 1. Explicitly stamps `user_id` from the active session so mixed batches
- *    (already-synced rows with `user_id` + newly created local rows without `user_id`)
- *    never send `user_id: null` and trip Row-Level Security (`WITH CHECK (user_id = auth.uid())`).
- * 2. Ensures every object in the batch shares identical keys (PostgREST requirement).
- */
 function prepareBatchForCloud(rows: SyncRow[], userId: string): Record<string, unknown>[] {
   const keySet = new Set<string>(['user_id']);
   const stripped = rows.map((row) => {
@@ -137,7 +170,7 @@ async function getCursor(table: SyncTableName): Promise<string> {
   return (await db.meta.get(`cursor:${table}`))?.value ?? '1970-01-01T00:00:00.000Z';
 }
 
-async function pull(client: SupabaseClient): Promise<number> {
+async function pullInternal(client: SupabaseClient): Promise<number> {
   let pulled = 0;
   for (const t of SYNC_TABLES) {
     let cursor = await getCursor(t);
@@ -154,7 +187,6 @@ async function pull(client: SupabaseClient): Promise<number> {
 
       for (const remote of rows) {
         const local = await db[t].get(remote.id);
-        // Last-write-wins: keep an unsynced local edit that is newer than the cloud copy
         if (local?._dirty === 1 && local.updated_at > remote.updated_at) continue;
         await db[t].put({ ...remote, _dirty: 0 });
         pulled++;
@@ -167,7 +199,7 @@ async function pull(client: SupabaseClient): Promise<number> {
   return pulled;
 }
 
-async function push(client: SupabaseClient, userId: string): Promise<number> {
+async function pushInternal(client: SupabaseClient, userId: string): Promise<number> {
   let pushed = 0;
   for (const t of SYNC_TABLES) {
     const dirty = await db[t].where('_dirty').equals(1).toArray();
@@ -179,8 +211,6 @@ async function push(client: SupabaseClient, userId: string): Promise<number> {
         .upsert(payload, { onConflict: 'id' })
         .select();
       if (error) throw new SyncError('OTHER', `Push failed on "${t}": ${error.message}`);
-      // Store server-assigned values (updated_at, user_id) and clear the dirty flag,
-      // unless the row was edited again while the request was in flight.
       for (const saved of (data ?? []) as CloudRow[]) {
         const current = await db[t].get(saved.id);
         const sent = batch.find((b) => b.id === saved.id);
@@ -194,19 +224,73 @@ async function push(client: SupabaseClient, userId: string): Promise<number> {
   return pushed;
 }
 
-/** Full sync: sign in -> make sure tables exist -> pull (LWW) -> push. */
+function wrapError(e: unknown): never {
+  if (e instanceof SyncError) throw e;
+  const msg = e instanceof Error ? e.message : String(e);
+  throw new SyncError(/fetch|network/i.test(msg) ? 'NETWORK' : 'OTHER', msg);
+}
+
+/** Git-style Pull: fetch latest changes from Supabase into local IndexedDB. */
+export async function pullFromCloud(cfg: CloudConfig): Promise<SyncResult> {
+  const client = getClient(cfg);
+  try {
+    await requireSession(client);
+    const createdSchema = await ensureSchema(client, cfg);
+    const pulled = await pullInternal(client);
+    await db.meta.put({ key: 'lastSyncAt', value: new Date().toISOString() });
+    return { pushed: 0, pulled, createdSchema };
+  } catch (e) {
+    wrapError(e);
+  }
+}
+
+/** Git-style Push: upload local dirty changes to Supabase. */
+export async function pushToCloud(cfg: CloudConfig): Promise<SyncResult> {
+  const client = getClient(cfg);
+  try {
+    const userId = await requireSession(client);
+    const createdSchema = await ensureSchema(client, cfg);
+    const pushed = await pushInternal(client, userId);
+    await db.meta.put({ key: 'lastSyncAt', value: new Date().toISOString() });
+    return { pushed, pulled: 0, createdSchema };
+  } catch (e) {
+    wrapError(e);
+  }
+}
+
+/** Two-way Sync: pull latest from cloud (LWW), then push local edits. */
 export async function syncNow(cfg: CloudConfig): Promise<SyncResult> {
   const client = getClient(cfg);
   try {
-    const userId = await ensureSession(client);
+    const userId = await requireSession(client);
     const createdSchema = await ensureSchema(client, cfg);
-    const pulled = await pull(client);
-    const pushed = await push(client, userId);
+    const pulled = await pullInternal(client);
+    const pushed = await pushInternal(client, userId);
     await db.meta.put({ key: 'lastSyncAt', value: new Date().toISOString() });
     return { pushed, pulled, createdSchema };
   } catch (e) {
-    if (e instanceof SyncError) throw e;
-    const msg = e instanceof Error ? e.message : String(e);
-    throw new SyncError(/fetch|network/i.test(msg) ? 'NETWORK' : 'OTHER', msg);
+    wrapError(e);
+  }
+}
+
+/**
+ * Git-style `reset --hard`: wipes local IndexedDB and cursors, then pulls
+ * an exact fresh copy from Supabase. Ideal when setting up a second device.
+ */
+export async function forcePullFromCloud(cfg: CloudConfig): Promise<SyncResult> {
+  const client = getClient(cfg);
+  try {
+    await requireSession(client);
+    const createdSchema = await ensureSchema(client, cfg);
+    for (const t of SYNC_TABLES) {
+      await db[t].clear();
+      await db.meta.delete(`cursor:${t}`);
+    }
+    const pulled = await pullInternal(client);
+    await db.meta.put({ key: 'seeded', value: '1' });
+    await db.meta.put({ key: 'lastSyncAt', value: new Date().toISOString() });
+    return { pushed: 0, pulled, createdSchema };
+  } catch (e) {
+    wrapError(e);
   }
 }

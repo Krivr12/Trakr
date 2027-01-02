@@ -7,10 +7,11 @@ interface Props {
   source: Source;
   bucketCount?: number;
   highlighted?: boolean;
+  hideBalance?: boolean;
   onClick?: () => void;
 }
 
-export default function SourceCard({ source, bucketCount, highlighted, onClick }: Props) {
+export default function SourceCard({ source, bucketCount, highlighted, hideBalance, onClick }: Props) {
   const tx = source.latestTx;
   return (
     <article
@@ -34,7 +35,7 @@ export default function SourceCard({ source, bucketCount, highlighted, onClick }
             ) : null}
           </div>
         </div>
-        <div className="source-balance num nowrap">{formatPHP(source.balance)}</div>
+        <div className="source-balance num nowrap">{hideBalance ? '₱••••••' : formatPHP(source.balance)}</div>
       </div>
       <div className="source-tx">
         {tx ? (

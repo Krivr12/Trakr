@@ -11,6 +11,8 @@ interface Props {
   data: TrakrData;
   selectedSourceId: string | null;
   onSelectSource: (id: string | null) => void;
+  hideBalances: boolean;
+  onToggleHideBalances: () => void;
   manualDraft: ManualDraft;
   onManualChange: (patch: Partial<ManualDraft>) => void;
   focusManualSignal?: boolean;
@@ -23,6 +25,8 @@ export default function DesktopOverviewScreen({
   data,
   selectedSourceId,
   onSelectSource,
+  hideBalances,
+  onToggleHideBalances,
   manualDraft,
   onManualChange,
   focusManualSignal,
@@ -110,8 +114,20 @@ export default function DesktopOverviewScreen({
         <section className="glass-card glass-hero" style={{ flexShrink: 0 }}>
           <div className="hero-top-row">
             <div>
-              <p className="hero-eyebrow">Total Balance · All Sources</p>
-              <div className="hero-balance num nowrap">{formatPHP(total)}</div>
+              <div className="row" style={{ gap: 8 }}>
+                <p className="hero-eyebrow">Total Balance · All Sources</p>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 26, height: 26, borderRadius: 8, color: 'var(--text-secondary)' }}
+                  onClick={onToggleHideBalances}
+                  aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+                  title={hideBalances ? 'Show balances' : 'Hide balances'}
+                >
+                  <Icon name={hideBalances ? 'eyeOff' : 'eye'} size={14} />
+                </button>
+              </div>
+              <div className="hero-balance num nowrap">{hideBalances ? '₱••••••' : formatPHP(total)}</div>
             </div>
             <div className="pills" style={{ marginTop: 4 }}>
               <span className="badge nowrap" style={{ background: 'var(--pill-bg)', color: 'var(--text-secondary)' }}>
@@ -222,7 +238,7 @@ export default function DesktopOverviewScreen({
                     </span>
                   </div>
 
-                  <div className="source-bento-amount num nowrap">{formatPHP(src.balance)}</div>
+                  <div className="source-bento-amount num nowrap">{hideBalances ? '₱••••••' : formatPHP(src.balance)}</div>
 
                   <div className="source-bento-tx">
                     {tx ? (

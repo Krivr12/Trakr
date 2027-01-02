@@ -5,13 +5,14 @@ import { PresetSheet, QuickLogSheet, type ManualDraft } from './components/Actio
 import DesktopTopBar from './components/DesktopTopBar';
 import FloatingDock, { type Tab } from './components/FloatingDock';
 import Icon from './components/Icon';
+import SyncSheet from './components/SyncSheet';
 import { BottomSheet, Toast } from './components/ui';
 import { useIsDesktop } from './hooks/useMediaQuery';
 import { useRoute, type RouteView } from './hooks/useRoute';
 import { useTrakrData } from './hooks/useTrakrData';
 import { countDirty, db } from './lib/db';
 import { clearAllPersonalData, ensureSeed, resetStarterData } from './lib/repo';
-import { syncNow, SyncError, type CloudConfig } from './lib/sync';
+import { type CloudConfig } from './lib/sync';
 import ActionScreen from './screens/ActionScreen';
 import BucketDetailScreen from './screens/BucketDetailScreen';
 import DesktopOverviewScreen from './screens/DesktopOverviewScreen';
@@ -35,8 +36,7 @@ export class TrakrErrorBoundary extends React.Component<{ children: React.ReactN
 }
 
 type Theme = 'light' | 'dark';
-type SyncState = { kind: 'idle' | 'busy' | 'ok' | 'error'; message: string };
-type ActiveModal = 'quickLog' | 'newPreset' | null;
+type ActiveModal = 'quickLog' | 'newPreset' | 'sync' | null;
 
 export default function App(cloud: CloudConfig) {
   const { data, loading } = useTrakrData();
@@ -60,7 +60,7 @@ export default function App(cloud: CloudConfig) {
   const [excludeTransfers, setExcludeTransfers] = useState(false);
 
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('trakr-theme') === 'dark' ? 'dark' : 'light'));
-  const [sync, setSync] = useState<SyncState>({ kind: 'idle', message: 'Local' });
+  const [hideBalances, setHideBalances] = useState<boolean>(() => localStorage.getItem('trakr-hide-balances') === '1');
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [setupSql, setSetupSql] = useState<string | null>(null);
   const [armedReset, setArmedReset] = useState(false);
@@ -83,6 +83,10 @@ export default function App(cloud: CloudConfig) {
     document.body.setAttribute('data-theme', theme);
     localStorage.setItem('trakr-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem('trakr-hide-balances', hideBalances ? '1' : '0');
+  }, [hideBalances]);
 
   useEffect(() => {
     if (!armedReset) return;
@@ -141,18 +145,8 @@ export default function App(cloud: CloudConfig) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeModal, setupSql, navigate, toggleTheme]);
 
-  async function onSync() {
-    setSync({ kind: 'busy', message: 'Syncing…' });
-    try {
-      const r = await syncNow(cloud);
-      setSync({ kind: 'ok', message: 'Synced' });
-      toast(`Synced · ${r.pushed} sent, ${r.pulled} received${r.createdSchema ? ' · tables created' : ''}`);
-    } catch (e) {
-      const err = e instanceof SyncError ? e : null;
-      setSync({ kind: 'error', message: err?.code === 'NOT_CONFIGURED' ? 'Local only' : 'Sync failed' });
-      if (err?.sql) setSetupSql(err.sql);
-      toast(err?.message ?? 'Sync failed', true);
-    }
+  function openSyncPanel() {
+    setActiveModal('sync');
   }
 
   async function handleResetStarter() {
@@ -187,8 +181,8 @@ export default function App(cloud: CloudConfig) {
     setLedgerFilter((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const dotClass = sync.kind === 'busy' ? 'busy' : dirty > 0 || sync.kind === 'error' ? 'warn' : lastSync ? 'ok' : '';
-  const syncLabel = sync.kind === 'busy' ? 'Syncing…' : dirty > 0 ? `${dirty} to sync` : lastSync ? 'Synced' : 'Local';
+  const dotClass = dirty > 0 ? 'warn' : lastSync ? 'ok' : '';
+  const syncLabel = dirty > 0 ? `${dirty} to sync` : lastSync ? 'Synced' : 'Cloud Sync';
 
   // Mobile / Tablet compact header controls
   const mobileControls = (
@@ -196,9 +190,8 @@ export default function App(cloud: CloudConfig) {
       <button
         type="button"
         className="sync-pill"
-        onClick={() => void onSync()}
-        disabled={sync.kind === 'busy'}
-        aria-label="Sync with cloud"
+        onClick={openSyncPanel}
+        aria-label="Open Cloud Sync"
       >
         <span className={`sync-dot ${dotClass}`} />
         {syncLabel}
@@ -262,8 +255,8 @@ export default function App(cloud: CloudConfig) {
               onToggleTheme={toggleTheme}
               syncLabel={syncLabel}
               syncDotClass={dotClass}
-              syncBusy={sync.kind === 'busy'}
-              onSync={() => void onSync()}
+              syncBusy={false}
+              onSync={openSyncPanel}
               onOpenQuickLog={() => setActiveModal('quickLog')}
             />
 
@@ -311,6 +304,8 @@ export default function App(cloud: CloudConfig) {
                   data={data}
                   selectedSourceId={selectedSourceId}
                   onSelectSource={setSelectedSourceId}
+                  hideBalances={hideBalances}
+                  onToggleHideBalances={() => setHideBalances((v) => !v)}
                   manualDraft={manualDraft}
                   onManualChange={updateManualDraft}
                   focusManualSignal={route.view === 'action'}
@@ -414,6 +409,8 @@ export default function App(cloud: CloudConfig) {
                 controls={mobileControls}
                 selectedSourceId={selectedSourceId}
                 onSelectSource={setSelectedSourceId}
+                hideBalances={hideBalances}
+                onToggleHideBalances={() => setHideBalances((v) => !v)}
                 onOpenSavings={() => navigate('savings')}
                 onOpenLedger={() => navigate('ledger')}
               />
@@ -431,6 +428,20 @@ export default function App(cloud: CloudConfig) {
 
         {activeModal === 'newPreset' && !isBooting && (
           <PresetSheet data={data} onClose={() => setActiveModal(null)} toast={toast} />
+        )}
+
+        {activeModal === 'sync' && (
+          <SyncSheet
+            cloud={cloud}
+            dirtyCount={dirty}
+            lastSyncAt={lastSync?.value}
+            onClose={() => setActiveModal(null)}
+            onSchemaMissing={(sql) => {
+              setActiveModal(null);
+              setSetupSql(sql);
+            }}
+            toast={toast}
+          />
         )}
 
         {setupSql && (

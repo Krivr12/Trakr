@@ -13,6 +13,8 @@ interface Props {
   controls: ReactNode;
   selectedSourceId: string | null;
   onSelectSource: (id: string | null) => void;
+  hideBalances: boolean;
+  onToggleHideBalances: () => void;
   onOpenSavings: () => void;
   onOpenLedger: () => void;
 }
@@ -22,6 +24,8 @@ export default function HomeScreen({
   controls,
   selectedSourceId,
   onSelectSource,
+  hideBalances,
+  onToggleHideBalances,
   onOpenSavings,
   onOpenLedger,
 }: Props) {
@@ -60,6 +64,8 @@ export default function HomeScreen({
         buckets={data.buckets}
         transactions={data.transactions}
         active={activeSlide}
+        hideBalances={hideBalances}
+        onToggleHideBalances={onToggleHideBalances}
         onActiveChange={handleSlideChange}
         onOpenSavings={onOpenSavings}
       />
@@ -110,6 +116,7 @@ export default function HomeScreen({
                 <SourceCard
                   key={s.id}
                   source={s}
+                  hideBalance={hideBalances}
                   bucketCount={s.isHub ? data.buckets.filter((b) => b.backingSourceId === s.id).length : undefined}
                   onClick={() => onSelectSource(s.id)}
                 />

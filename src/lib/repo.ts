@@ -1,113 +1,41 @@
 import { db, deleteLocal, newId, saveLocal, SYNC_TABLES } from './db';
 import { round2 } from './finance';
 
-/** First-run starter data (local only). Upgrades bare test DBs lacking buckets/presets too. */
+export const BUILTIN_SOURCES = [
+  { id: 'maribank', name: 'MariBank', role: 'Main / Payroll', icon: 'bank', accent: 'orange', hub: false },
+  { id: 'gcash', name: 'GCash', role: 'Backup', icon: 'phone', accent: 'sky', hub: false },
+  { id: 'maya', name: 'Maya', role: 'Savings Hub', icon: 'vault', accent: 'teal', hub: true },
+  { id: 'cash', name: 'Cash', role: 'On Hand', icon: 'wallet', accent: 'amber', hub: false },
+] as const;
+
+/**
+ * First-run bootstrap: creates the 4 built-in sources with fixed deterministic IDs
+ * (`maribank`, `gcash`, `maya`, `cash`) at ₱0.00 so PC and phone never duplicate sources.
+ */
 let seeding: Promise<void> | null = null;
 
 export function ensureSeed(): Promise<void> {
   seeding ??= (async () => {
     const seededFlag = await db.meta.get('seeded');
-    if (seededFlag) return;
-    const [bucketCount, qaCount] = await Promise.all([
-      db.savings_buckets.filter((r) => !r.deleted_at).count(),
-      db.quick_actions.filter((r) => !r.deleted_at).count(),
-    ]);
-    if (bucketCount > 0 && qaCount > 0) {
-      await db.meta.put({ key: 'seeded', value: '1' });
-      return;
-    }
+    const existingCount = await db.sources.filter((r) => !r.deleted_at).count();
+    if (seededFlag && existingCount > 0) return;
 
-    const existingSources = await db.sources.filter((r) => !r.deleted_at).toArray();
-    const byName = (n: string) => existingSources.find((s) => String(s.name).toLowerCase() === n.toLowerCase());
-    const hasExistingTxs = (await db.transactions.filter((r) => !r.deleted_at).count()) > 0;
-
-    const ids = {
-      cash: byName('Cash')?.id ?? newId(),
-      maya: byName('Maya')?.id ?? newId(),
-      maribank: byName('MariBank')?.id ?? newId(),
-      gcash: byName('GCash')?.id ?? newId(),
-    };
-
-    // Opening balances chosen so starter transactions yield 1,845 / 10,000 / 12,450 / 800 (Total ₱25,095.00).
-    const starterSources = [
-      { id: ids.maribank, name: 'MariBank', role: 'Main / Payroll', icon: 'bank', accent: 'orange', opening: hasExistingTxs ? 12450 : 14950, hub: false, carousel: true },
-      { id: ids.gcash, name: 'GCash', role: 'Backup', icon: 'phone', accent: 'sky', opening: hasExistingTxs ? 800 : 899, hub: false, carousel: true },
-      { id: ids.maya, name: 'Maya', role: 'Savings Hub', icon: 'vault', accent: 'teal', opening: hasExistingTxs ? 10000 : 7500, hub: true, carousel: true },
-      { id: ids.cash, name: 'Cash', role: 'On Hand', icon: 'wallet', accent: 'amber', opening: hasExistingTxs ? 1845 : 1915, hub: false, carousel: true },
-    ];
-
-    for (const [i, s] of starterSources.entries()) {
-      await saveLocal('sources', {
-        id: s.id,
-        name: s.name,
-        role: s.role,
-        icon: s.icon,
-        accent_token: `var(--${s.accent})`,
-        accent_soft_token: `var(--${s.accent}-soft)`,
-        balance: s.opening,
-        is_savings_hub: s.hub,
-        show_in_carousel: s.carousel,
-        sort_order: i + 1,
-      });
-    }
-
-    const qIds = { q1: newId(), q2: newId(), q3: newId(), q4: newId(), q5: newId(), q6: newId() };
-    if (qaCount === 0) {
-      const quick = [
-        [qIds.q1, 'Commute Fare', -70, ids.cash, 'bus'],
-        [qIds.q2, 'Jeep / MRT', -35, ids.cash, 'route'],
-        [qIds.q3, 'Coffee / Drink', -120, ids.cash, 'coffee'],
-        [qIds.q4, 'Post-Run Meal', -150, ids.gcash, 'utensils'],
-        [qIds.q5, 'Transfer to Maya', 2500, ids.maya, 'vault'],
-        [qIds.q6, 'Allowance / Pay', 5000, ids.maribank, 'arrowDownLeft'],
-      ] as const;
-      for (const [i, q] of quick.entries()) {
-        await saveLocal('quick_actions', { id: q[0], label: q[1], amount: q[2], source_id: q[3], icon: q[4], sort_order: i + 1 });
-      }
-    }
-
-    if (!hasExistingTxs) {
-      const now = Date.now();
-      const yesterday = new Date(now - 86400000).toISOString();
-      const fewMinsAgo = new Date(now - 120000).toISOString();
-      const starterTxs = [
-        { source_id: ids.cash, quick_action_id: qIds.q1, label: 'Commute Fare', amount: -70, created_at: fewMinsAgo },
-        { source_id: ids.maya, quick_action_id: qIds.q5, label: 'Transfer from MariBank', amount: 2500, created_at: fewMinsAgo },
-        { source_id: ids.maribank, quick_action_id: null, label: 'Transfer to Maya', amount: -2500, created_at: fewMinsAgo },
-        { source_id: ids.gcash, quick_action_id: null, label: 'Load / Data Promo', amount: -99, created_at: yesterday },
-      ];
-      for (const tx of starterTxs) {
-        await saveLocal('transactions', { id: newId(), ...tx });
-      }
-    }
-
-    if (bucketCount === 0) {
-      const buckets = [
-        ['Emergency Funds', 40, '#22c55e', 'var(--teal-soft)', 'Unallocated · Ready', true],
-        ['Travel Funds', 40, '#2563eb', 'var(--sky-soft)', 'Drill-down enabled', true],
-        ['Savings', 10, '#4f46e5', 'var(--indigo-soft)', 'Long-term reserve', true],
-        ['Wants', 10, '#f97316', 'var(--orange-soft)', 'Guilt-free spend', true],
-      ] as const;
-      for (const [i, b] of buckets.entries()) {
-        const id = newId();
-        await saveLocal('savings_buckets', {
-          id,
-          backing_source_id: ids.maya,
-          name: b[0],
-          percent: b[1],
-          color_hex: b[2],
-          soft_token: b[3],
-          subtext: b[4],
-          has_drilldown: b[5],
+    if (existingCount === 0) {
+      for (const [i, s] of BUILTIN_SOURCES.entries()) {
+        await saveLocal('sources', {
+          id: s.id,
+          name: s.name,
+          role: s.role,
+          icon: s.icon,
+          accent_token: `var(--${s.accent})`,
+          accent_soft_token: `var(--${s.accent}-soft)`,
+          balance: 0,
+          is_savings_hub: s.hub,
+          show_in_carousel: true,
           sort_order: i + 1,
         });
-        if (b[0] === 'Travel Funds') {
-          await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Vietnam', mode: 'percent', value: 20, color_hex: '#22c55e', sort_order: 1 });
-          await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Japan', mode: 'percent', value: 80, color_hex: '#2563eb', sort_order: 2 });
-        }
       }
     }
-
     await db.meta.put({ key: 'seeded', value: '1' });
   })();
   return seeding;
@@ -224,7 +152,7 @@ export async function updateAllocation(id: string, patch: { mode?: 'percent' | '
   await saveLocal('bucket_allocations', next);
 }
 
-/** Resets local state to the ₱25,095.00 starter dataset (tombstoning existing rows if ever synced). */
+/** Loads the ₱25,095.00 demo starter dataset (optional demo button). */
 export async function resetStarterData(): Promise<void> {
   const hadSync = Boolean(await db.meta.get('lastSyncAt'));
   if (hadSync) {
@@ -235,15 +163,79 @@ export async function resetStarterData(): Promise<void> {
   } else {
     for (const table of SYNC_TABLES) await db[table].clear();
   }
-  await db.meta.delete('seeded');
-  seeding = null;
-  await ensureSeed();
+
+  const openingMap: Record<string, number> = { maribank: 14950, gcash: 899, maya: 7500, cash: 1915 };
+  for (const [i, s] of BUILTIN_SOURCES.entries()) {
+    await saveLocal('sources', {
+      id: s.id,
+      name: s.name,
+      role: s.role,
+      icon: s.icon,
+      accent_token: `var(--${s.accent})`,
+      accent_soft_token: `var(--${s.accent}-soft)`,
+      balance: openingMap[s.id],
+      is_savings_hub: s.hub,
+      show_in_carousel: true,
+      sort_order: i + 1,
+      deleted_at: null,
+    });
+  }
+
+  const qIds = { q1: newId(), q2: newId(), q3: newId(), q4: newId(), q5: newId(), q6: newId() };
+  const quick = [
+    [qIds.q1, 'Commute Fare', -70, 'cash', 'bus'],
+    [qIds.q2, 'Jeep / MRT', -35, 'cash', 'route'],
+    [qIds.q3, 'Coffee / Drink', -120, 'cash', 'coffee'],
+    [qIds.q4, 'Post-Run Meal', -150, 'gcash', 'utensils'],
+    [qIds.q5, 'Transfer to Maya', 2500, 'maya', 'vault'],
+    [qIds.q6, 'Allowance / Pay', 5000, 'maribank', 'arrowDownLeft'],
+  ] as const;
+  for (const [i, q] of quick.entries()) {
+    await saveLocal('quick_actions', { id: q[0], label: q[1], amount: q[2], source_id: q[3], icon: q[4], sort_order: i + 1 });
+  }
+
+  const now = Date.now();
+  const yesterday = new Date(now - 86400000).toISOString();
+  const fewMinsAgo = new Date(now - 120000).toISOString();
+  for (const tx of [
+    { source_id: 'cash', quick_action_id: qIds.q1, label: 'Commute Fare', amount: -70, created_at: fewMinsAgo },
+    { source_id: 'maya', quick_action_id: qIds.q5, label: 'Transfer from MariBank', amount: 2500, created_at: fewMinsAgo },
+    { source_id: 'maribank', quick_action_id: null, label: 'Transfer to Maya', amount: -2500, created_at: fewMinsAgo },
+    { source_id: 'gcash', quick_action_id: null, label: 'Load / Data Promo', amount: -99, created_at: yesterday },
+  ]) {
+    await saveLocal('transactions', { id: newId(), ...tx });
+  }
+
+  const buckets = [
+    ['Emergency Funds', 40, '#22c55e', 'var(--teal-soft)', 'Unallocated · Ready'],
+    ['Travel Funds', 40, '#2563eb', 'var(--sky-soft)', 'Drill-down enabled'],
+    ['Savings', 10, '#4f46e5', 'var(--indigo-soft)', 'Long-term reserve'],
+    ['Wants', 10, '#f97316', 'var(--orange-soft)', 'Guilt-free spend'],
+  ] as const;
+  for (const [i, b] of buckets.entries()) {
+    const id = newId();
+    await saveLocal('savings_buckets', {
+      id,
+      backing_source_id: 'maya',
+      name: b[0],
+      percent: b[1],
+      color_hex: b[2],
+      soft_token: b[3],
+      subtext: b[4],
+      has_drilldown: true,
+      sort_order: i + 1,
+    });
+    if (b[0] === 'Travel Funds') {
+      await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Vietnam', mode: 'percent', value: 20, color_hex: '#22c55e', sort_order: 1 });
+      await saveLocal('bucket_allocations', { id: newId(), bucket_id: id, name: 'Japan', mode: 'percent', value: 80, color_hex: '#2563eb', sort_order: 2 });
+    }
+  }
+  await db.meta.put({ key: 'seeded', value: '1' });
 }
 
 /**
  * Deletes all transactions, categories, sub-allocations, and quick actions,
- * and zeroes out the 4 sources (with updated solid theme colors) so the user
- * can start fresh with personal data. Tombstones are preserved for Supabase sync.
+ * and zeroes out the 4 built-in sources to ₱0.00 so you can start fresh.
  */
 export async function clearAllPersonalData(): Promise<void> {
   const tablesToClear = ['transactions', 'quick_actions', 'bucket_allocations', 'savings_buckets'] as const;
@@ -252,20 +244,25 @@ export async function clearAllPersonalData(): Promise<void> {
     for (const row of liveRows) await deleteLocal(table, row.id);
   }
 
+  // Tombstone any legacy non-builtin source IDs and ensure the 4 fixed-ID sources exist at ₱0.00
+  const builtinIds = new Set<string>(BUILTIN_SOURCES.map((s) => s.id));
   const liveSources = await db.sources.filter((r) => !r.deleted_at).toArray();
-  const colorMap: Record<string, { accent: string; soft: string }> = {
-    cash: { accent: 'var(--amber)', soft: 'var(--amber-soft)' },
-    maya: { accent: 'var(--teal)', soft: 'var(--teal-soft)' },
-    maribank: { accent: 'var(--orange)', soft: 'var(--orange-soft)' },
-    gcash: { accent: 'var(--sky)', soft: 'var(--sky-soft)' },
-  };
   for (const s of liveSources) {
-    const key = String(s.name ?? '').trim().toLowerCase();
-    const mapped = colorMap[key];
+    if (!builtinIds.has(s.id)) await deleteLocal('sources', s.id);
+  }
+  for (const [i, s] of BUILTIN_SOURCES.entries()) {
     await saveLocal('sources', {
       id: s.id,
+      name: s.name,
+      role: s.role,
+      icon: s.icon,
+      accent_token: `var(--${s.accent})`,
+      accent_soft_token: `var(--${s.accent}-soft)`,
       balance: 0,
-      ...(mapped ? { accent_token: mapped.accent, accent_soft_token: mapped.soft } : {}),
+      is_savings_hub: s.hub,
+      show_in_carousel: true,
+      sort_order: i + 1,
+      deleted_at: null,
     });
   }
   await db.meta.put({ key: 'seeded', value: '1' });

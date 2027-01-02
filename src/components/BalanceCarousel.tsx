@@ -9,13 +9,18 @@ import {
   totalBalance,
 } from '../lib/finance';
 import type { Bucket, Source, Tx } from '../types/trakr';
+import Icon from './Icon';
 import SourceIcon from './SourceIcon';
+
+const MASKED = '₱••••••';
 
 interface Props {
   sources: Source[];
   buckets: Bucket[];
   transactions: Tx[];
   active: number;
+  hideBalances: boolean;
+  onToggleHideBalances: () => void;
   onActiveChange: (i: number) => void;
   onOpenSavings: () => void;
 }
@@ -26,6 +31,8 @@ export default function BalanceCarousel({
   buckets,
   transactions,
   active,
+  hideBalances,
+  onToggleHideBalances,
   onActiveChange,
   onOpenSavings,
 }: Props) {
@@ -162,8 +169,20 @@ export default function BalanceCarousel({
         >
           {/* Slide 0: Total Balance */}
           <div className="glass-hero slide">
-            <div className="label">Total Balance · All Sources</div>
-            <div className="total num nowrap">{formatPHP(total)}</div>
+            <div className="row between">
+              <div className="label">Total Balance · All Sources</div>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 28, height: 28, borderRadius: 9, color: 'var(--text-secondary)' }}
+                onClick={onToggleHideBalances}
+                aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+                title={hideBalances ? 'Show balances' : 'Hide balances'}
+              >
+                <Icon name={hideBalances ? 'eyeOff' : 'eye'} size={15} />
+              </button>
+            </div>
+            <div className="total num nowrap">{hideBalances ? MASKED : formatPHP(total)}</div>
             <div className="pills" style={{ marginTop: 12 }}>
               <span className="badge nowrap" style={{ background: 'var(--pill-bg)', color: 'var(--text-secondary)' }}>
                 {sources.length} sources
@@ -209,7 +228,7 @@ export default function BalanceCarousel({
                     <SourceIcon source={s} size={14} />
                   </span>
                 </div>
-                <div className="total num nowrap">{formatPHP(s.balance)}</div>
+                <div className="total num nowrap">{hideBalances ? MASKED : formatPHP(s.balance)}</div>
                 <div className="pills" style={{ marginTop: 12 }}>
                   {s.isHub ? (
                     <>
@@ -218,7 +237,7 @@ export default function BalanceCarousel({
                       </span>
                       {travel && (
                         <span className="badge num nowrap" style={{ background: 'var(--pill-bg)', color: 'var(--text-secondary)' }}>
-                          {travel.name.split(' ')[0]} {formatPHPCompact(travelAmt)}
+                          {travel.name.split(' ')[0]} {hideBalances ? '••••' : formatPHPCompact(travelAmt)}
                         </span>
                       )}
                       <button
